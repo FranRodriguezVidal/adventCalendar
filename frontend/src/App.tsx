@@ -109,7 +109,7 @@ export const resolveCalendarAccessState = (calendarPassword?: string | null, _is
 }
 
 const getCalendarLayoutClassName = (theme?: string | null) => {
-  const normalized = (theme || 'puzzle').toLowerCase()
+  const normalized = (theme || 'week').toLowerCase()
   return normalized === 'puzzle' || normalized === 'mosaic' ? 'layout-puzzle' : 'layout-default'
 }
 
@@ -999,7 +999,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     slug: 'nuevo-calendario',
     description: 'Un regalo especial para la familia.',
     password: generateAccessCode(),
-    theme: 'puzzle',
+    theme: 'week',
     duration_days: 12,
     is_published: false,
     is_public_without_code: false,
@@ -2459,7 +2459,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                         <select
                           id="calendar-style-select"
                           className="calendar-style-select"
-                          value={calendarEditorDraft?.theme ?? 'puzzle'}
+                          value={calendarEditorDraft?.theme ?? 'week'}
                           onChange={(event) => {
                             const nextTheme = event.target.value
                             setCalendarEditorDraft((current) => {
@@ -3495,7 +3495,7 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
 
   const backgroundStyle = getCalendarBackgroundStyle(calendar?.calendar_background, calendar?.calendar_background_image)
 
-  const doorsGridClassName = getCalendarLayoutClassName(calendar?.theme ?? 'puzzle')
+  const doorsGridClassName = getCalendarLayoutClassName(calendar?.theme ?? 'week')
 
   const doorStyle = calendar?.door_style === 'custom' && calendar.door_image
     ? { backgroundImage: `url(${calendar.door_image})`, backgroundSize: 'cover', backgroundPosition: 'center', color: '#fff' }

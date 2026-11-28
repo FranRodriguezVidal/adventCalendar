@@ -92,7 +92,7 @@ const MUSIC_PRESETS: Record<Exclude<MusicPresetKey, 'none' | 'custom'>, string> 
   lofi: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3',
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8001'
+const API_BASE = import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8000'
 
 const generateAccessCode = () => {
   const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -562,8 +562,8 @@ function HomePage({ language, setLanguage }: { language: 'es' | 'en'; setLanguag
   const copy = language === 'en'
     ? {
         title: 'Design Advent calendars with personality.',
-        lead: 'Manage content, open the demo or enter your calendar with a direct access code.',
-        actions: { panel: 'Dashboard', demo: 'Demo', myCalendar: 'My calendar' },
+        lead: 'Manage content or enter your calendar with a direct access code.',
+        actions: { panel: 'Dashboard', myCalendar: 'My calendar' },
         features: {
           customized: 'Custom calendars',
           access: 'Code access',
@@ -573,8 +573,8 @@ function HomePage({ language, setLanguage }: { language: 'es' | 'en'; setLanguag
       }
     : {
         title: 'Diseña calendarios de Adviento con personalidad.',
-        lead: 'Gestiona el contenido, abre la demo o entra a tu calendario con un código de acceso directo.',
-        actions: { panel: 'Panel', demo: 'Demo', myCalendar: 'Mi calendario' },
+        lead: 'Gestiona el contenido o entra a tu calendario con un código de acceso directo.',
+        actions: { panel: 'Panel', myCalendar: 'Mi calendario' },
         features: {
           customized: 'Calendarios personalizados',
           access: 'Acceso con código',
@@ -595,7 +595,7 @@ function HomePage({ language, setLanguage }: { language: 'es' | 'en'; setLanguag
               {copy.translate}
             </button>
             <Link to="/admin" className="btn btn-primary btn-lg">{copy.actions.panel}</Link>
-            <Link to="/calendar/demo-ejemplo-publica" className="btn btn-primary btn-lg">{copy.actions.demo}</Link>
+            <Link to="/calendar/access" className="btn btn-primary btn-lg">{copy.actions.myCalendar}</Link>
           </div>
         </div>
         <motion.div className="hero-card" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
@@ -788,7 +788,7 @@ function CalendarAccessPage({ language }: { language: 'es' | 'en' }) {
           </form>
 
           <div className="mt-3">
-            <button type="button" className="btn btn-outline-secondary" onClick={clearFlowState}>{copy.back}</button>
+            <button type="button" className="btn btn-outline-secondary" onClick={() => { clearFlowState(); navigate('/', { replace: true }) }}>{copy.back}</button>
           </div>
         </div>
       </div>
@@ -809,7 +809,7 @@ function CalendarAccessPage({ language }: { language: 'es' | 'en' }) {
         </form>
 
         <div className="mt-3">
-          <button type="button" className="btn btn-outline-secondary" onClick={clearFlowState}>{copy.back}</button>
+          <button type="button" className="btn btn-outline-secondary" onClick={() => { clearFlowState(); navigate('/', { replace: true }) }}>{copy.back}</button>
         </div>
       </div>
     </div>
@@ -2414,6 +2414,8 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                     </button>
                   </div>
 
+                  <h4 className="mb-0">{language === 'en' ? 'Calendar' : 'Calendario'}</h4>
+
                   <div className="calendar-editor-toolbar-right">
                     <div className="calendar-editor-hint">
                       <span className="calendar-editor-hint-dot" />
@@ -2559,9 +2561,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                     calendarEditorDraft?.calendar_background_image,
                   )}
                 >
-                  <div className="d-flex justify-content-between align-items-center gap-3 mb-3">
-                    <h4 className="mb-0">{language === 'en' ? 'Calendar' : 'Calendario'}</h4>
-                  </div>
+                  
 
                   <div
                     ref={customLayoutBoardRef}
@@ -3354,16 +3354,16 @@ function AdminCalendarDetailPage({ language }: { language: 'es' | 'en' }) {
 
   return (
     <div className="calendar-public-shell">
-      <div className="calendar-public-card" style={backgroundStyle}>
-        <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
-          <div>
-            <p className="eyebrow">{copy.calendarView}</p>
-            <h1>{calendar.name}</h1>
-            <p>{calendar.description || copy.noDescription}</p>
-          </div>
-          <Link to="/admin" className="btn btn-outline-primary">{copy.backToPanel}</Link>
+      <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
+        <div>
+          <p className="eyebrow">{copy.calendarView}</p>
+          <h1>{calendar.name}</h1>
+          <p>{calendar.description || copy.noDescription}</p>
         </div>
+        <Link to="/admin" className="btn btn-outline-primary">{copy.backToPanel}</Link>
+      </div>
 
+      <div className="calendar-public-card" style={backgroundStyle}>
         <div className="calendar-meta-row mb-3">
           <span className="calendar-meta">{calendar.is_published ? copy.published : copy.draft}</span>
           {isDefaultTemplateCalendar(calendar) ? (
@@ -3683,19 +3683,19 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   return (
     <div className="calendar-public-shell">
       {musicSrc ? <audio autoPlay loop src={musicSrc} /> : null}
-      <div className="calendar-public-card" style={backgroundStyle}>
-        <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
-          <div>
-            <p className="eyebrow">{language === 'en' ? `Calendar: ${calendar?.name ?? 'Advent'}` : `Calendario de ${calendar?.name ?? 'Advent'}`}</p>
-            <h1>{calendar?.description || (language === 'en' ? 'A December full of small details' : 'Un diciembre lleno de pequeños detalles')}</h1>
-          </div>
-          <button type="button" className="btn btn-outline-primary" onClick={handleBackFromPublicCalendar}>
-            {location.state && (location.state as { fromEditor?: boolean }).fromEditor
-              ? (language === 'en' ? 'Back to editor' : 'Volver al editor')
-              : (language === 'en' ? 'Back' : 'Volver')}
-          </button>
+      <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3 calendar-public-header">
+        <div>
+          <h1>{calendar?.name || (language === 'en' ? 'Advent Calendar' : 'Calendario de Adviento')}</h1>
+          {calendar?.description ? <p className="mb-0 text-muted">{calendar.description}</p> : null}
         </div>
+        <button type="button" className="btn btn-outline-primary" onClick={handleBackFromPublicCalendar}>
+          {location.state && (location.state as { fromEditor?: boolean }).fromEditor
+            ? (language === 'en' ? 'Back to editor' : 'Volver al editor')
+            : (language === 'en' ? 'Back' : 'Volver')}
+        </button>
+      </div>
 
+      <div className="calendar-public-card" style={backgroundStyle}>
         <div className={calendar?.theme === 'puzzle' || calendar?.theme === 'mosaic' || calendar?.theme === 'custom' ? 'door-slot-grid layout-puzzle' : `doors-grid ${doorsGridClassName}`}>
           {days.map((day) => {
             const isPuzzleLayout = calendar?.theme === 'puzzle' || calendar?.theme === 'mosaic'

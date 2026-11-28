@@ -176,6 +176,60 @@ def test_code_protected_calendar_stays_protected_and_keeps_password_visible() ->
     assert updated_payload['is_public_without_code'] is False
 
 
+def test_code_protected_password_persists_after_update_and_reload() -> None:
+    isolated_client = TestClient(app)
+    email = f'admin-password-persist-{uuid.uuid4().hex[:8]}@example.com'
+    isolated_client.post('/api/auth/admin/register', json={'name': 'Admin Persist', 'email': email, 'password': 'secure-pass-123'})
+    isolated_client.post('/api/auth/admin/login', json={'email': email, 'password': 'secure-pass-123'})
+
+    slug = f'calendario-persistencia-{uuid.uuid4().hex[:8]}'
+    created = isolated_client.post(
+        '/api/calendars',
+        json={
+            'name': 'Calendario con persistencia',
+            'slug': slug,
+            'description': 'Debe seguir guardando la contraseña',
+            'password': 'password-viejo',
+            'theme': 'romantic',
+            'palette': {'primary': '#111111'},
+            'duration_days': 7,
+            'is_published': True,
+            'is_public_without_code': False,
+        },
+    )
+    assert created.status_code == 201
+    calendar_id = created.json()['id']
+
+    updated = isolated_client.put(
+        f'/api/calendars/{calendar_id}',
+        json={
+            'name': 'Calendario con persistencia',
+            'slug': slug,
+            'description': 'Debe seguir guardando la contraseña nueva',
+            'password': 'password-nuevo',
+            'theme': 'romantic',
+            'palette': {'primary': '#111111'},
+            'duration_days': 7,
+            'is_published': True,
+            'is_public_without_code': False,
+        },
+    )
+    assert updated.status_code == 200
+    payload = updated.json()
+    assert payload['password'] == 'password-nuevo'
+    assert payload['is_public_without_code'] is False
+
+    refetched = isolated_client.get(f'/api/calendars/{calendar_id}')
+    assert refetched.status_code == 200
+    assert refetched.json()['password'] == 'password-nuevo'
+
+    isolated_client.cookies.clear()
+    login = isolated_client.post(f'/api/auth/calendar/{slug}/login', json={'password': 'password-nuevo'})
+    assert login.status_code == 200
+    public_response = isolated_client.get(f'/api/public/calendars/{slug}')
+    assert public_response.status_code == 200
+
+
 def test_public_without_code_calendar_opens_without_password() -> None:
     isolated_client = TestClient(app)
     email = f'admin-public-{uuid.uuid4().hex[:8]}@example.com'

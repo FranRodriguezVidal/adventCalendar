@@ -1767,8 +1767,8 @@ h1 {
   }
 }
 
-.day-editor-main-panel h4,
-.day-editor-main-panel .d-flex.justify-content-between.align-items-center.gap-3.mb-3 {
+.day-editor-main-panel h4 {
+  margin: 0 0 0.75rem;
   background: transparent;
   color: rgba(42, 29, 28, 0.9);
 }

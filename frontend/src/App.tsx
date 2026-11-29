@@ -451,6 +451,10 @@ const buildDayMetadata = (draft: {
   song_artist: string
   notes: string
   media_url: string
+  media_link_text: string
+  media_link_title: string
+  media_link_description: string
+  media_link_limit: number | null
   mood: string
   has_video?: boolean
   has_music?: boolean
@@ -474,6 +478,14 @@ const buildDayMetadata = (draft: {
     song_artist: draft.song_artist.trim(),
     notes: draft.notes.trim(),
     media_url: draft.media_url.trim(),
+    media_link_text: draft.media_link_text.trim(),
+    media_link_title: draft.media_link_title.trim(),
+    media_link_description: draft.media_link_description.trim(),
+    media_link_limit: draft.media_link_limit === null || draft.media_link_limit === undefined
+      ? null
+      : Number.isFinite(draft.media_link_limit)
+        ? Math.max(0, Number(draft.media_link_limit))
+        : null,
     mood: draft.mood.trim(),
     has_video: Boolean(draft.has_video),
     has_music: Boolean(draft.has_music),
@@ -668,11 +680,55 @@ const getDoorDescriptionText = (day: Pick<PublicDay, 'content' | 'metadata'> | P
     getMetadataValue(day.metadata, 'song_artist'),
     getMetadataValue(day.metadata, 'game'),
     getMetadataValue(day.metadata, 'game_description'),
+    getMetadataValue(day.metadata, 'media_link_text'),
+    getMetadataValue(day.metadata, 'media_link_title'),
+    getMetadataValue(day.metadata, 'media_link_description'),
   ]
 
   return values
     .map((value) => typeof value === 'string' ? value.trim() : '')
     .find((value) => Boolean(value)) ?? ''
+}
+
+const renderMediaLinkBlock = (metadata: Record<string, unknown> | undefined, fallbackTitle = 'Enlace') => {
+  const mediaUrl = getMetadataValue(metadata, 'media_url')
+  const mediaLinkText = getMetadataValue(metadata, 'media_link_text')
+
+  if (!mediaUrl && !mediaLinkText) {
+    return null
+  }
+
+  return (
+    <div className="day-meta-block">
+      <strong>Enlace media</strong>
+      {mediaLinkText ? <span>{mediaLinkText}</span> : <span>{fallbackTitle}</span>}
+      {mediaUrl ? (
+        <a href={mediaUrl} target="_blank" rel="noreferrer">
+          Abrir enlace
+        </a>
+      ) : null}
+    </div>
+  )
+}
+
+const renderVoucherBlock = (metadata: Record<string, unknown> | undefined, fallbackTitle = 'Vale') => {
+  const voucherTitle = getMetadataValue(metadata, 'media_link_title')
+  const voucherDescription = getMetadataValue(metadata, 'media_link_description')
+  const voucherLimit = getNumberMetadataValue(metadata, 'media_link_limit')
+  const hasContent = Boolean(voucherTitle || voucherDescription || voucherLimit !== null)
+
+  if (!hasContent) {
+    return null
+  }
+
+  return (
+    <div className="day-meta-block">
+      <strong>Vales</strong>
+      <span>{voucherTitle || fallbackTitle}</span>
+      {voucherDescription ? <span>{voucherDescription}</span> : null}
+      <span>{voucherLimit === null ? 'Ilimitado' : ` Hasta ${voucherLimit}`}</span>
+    </div>
+  )
 }
 
 export const hasDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'> | Pick<CalendarDay, 'content' | 'metadata'>) => {
@@ -685,7 +741,11 @@ export const hasDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'> | Pi
   if (getBooleanMetadataValue(day.metadata, 'has_gallery') && getDoorImageList(day.metadata).length > 0) return true
 
   const mediaUrl = getMetadataValue(day.metadata, 'media_url')
-  if (mediaUrl) {
+  const mediaLinkTitle = getMetadataValue(day.metadata, 'media_link_title')
+  const mediaLinkText = getMetadataValue(day.metadata, 'media_link_text')
+  const mediaLinkDescription = getMetadataValue(day.metadata, 'media_link_description')
+
+  if (mediaUrl || mediaLinkTitle || mediaLinkText || mediaLinkDescription) {
     if (getBooleanMetadataValue(day.metadata, 'has_video')) return true
     if (getBooleanMetadataValue(day.metadata, 'has_music')) return true
     if (getBooleanMetadataValue(day.metadata, 'has_media_link')) return true
@@ -698,8 +758,12 @@ export const hasDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'> | Pi
   }
 
   if (getBooleanMetadataValue(day.metadata, 'has_voucher')) {
-    const voucher = getMetadataValue(day.metadata, 'notes')
-    if (voucher) return true
+    const voucherTitle = getMetadataValue(day.metadata, 'media_link_title')
+    const voucherDescription = getMetadataValue(day.metadata, 'media_link_description')
+    const voucherLimit = getNumberMetadataValue(day.metadata, 'media_link_limit')
+    const voucherNotes = getMetadataValue(day.metadata, 'notes')
+
+    if (voucherTitle || voucherDescription || voucherLimit !== null || voucherNotes) return true
   }
 
   return false
@@ -813,6 +877,21 @@ const getBooleanMetadataValue = (metadata: Record<string, unknown> | undefined, 
   }
 
   return false
+}
+
+const getNumberMetadataValue = (metadata: Record<string, unknown> | undefined, key: string): number | null => {
+  const value = metadata?.[key]
+
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value
+  }
+
+  if (typeof value === 'string') {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+
+  return null
 }
 
 const isDefaultTemplateCalendar = (calendar: Pick<CalendarSummary, 'is_demo' | 'is_published' | 'slug' | 'name'>): boolean => {
@@ -1631,6 +1710,10 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     song_artist: '',
     notes: '',
     media_url: '',
+    media_link_text: '',
+    media_link_title: '',
+    media_link_description: '',
+    media_link_limit: null as number | null,
     mood: 'feliz',
     has_video: false,
     has_music: false,
@@ -1659,6 +1742,10 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     song_artist: '',
     notes: '',
     media_url: '',
+    media_link_text: '',
+    media_link_title: '',
+    media_link_description: '',
+    media_link_limit: null as number | null,
     mood: 'feliz',
     has_video: false,
     has_music: false,
@@ -2377,6 +2464,10 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
       song_artist: getMetadataValue(day.metadata, 'song_artist'),
       notes: getMetadataValue(day.metadata, 'notes'),
       media_url: getMetadataValue(day.metadata, 'media_url'),
+      media_link_text: getMetadataValue(day.metadata, 'media_link_text'),
+      media_link_title: getMetadataValue(day.metadata, 'media_link_title'),
+      media_link_description: getMetadataValue(day.metadata, 'media_link_description'),
+      media_link_limit: getNumberMetadataValue(day.metadata, 'media_link_limit'),
       mood: getMetadataValue(day.metadata, 'mood'),
       has_video: getBooleanMetadataValue(day.metadata, 'has_video'),
       has_music: getBooleanMetadataValue(day.metadata, 'has_music'),
@@ -3545,6 +3636,136 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                 </div>
               ) : null}
 
+              {dayDraft.has_media_link ? (
+                <div className="calendar-style-section">
+                  <label className="calendar-style-label" htmlFor="day-media-link-url-input">
+                    <span>Enlace media</span>
+                    <span className="form-help-text">Introduce el enlace y un texto corto para mostrarlo en la puerta.</span>
+                  </label>
+
+                  <input
+                    id="day-media-link-url-input"
+                    type="url"
+                    value={dayDraft.media_url}
+                    onChange={(event) => setDayDraft((current) => ({
+                      ...current,
+                      media_url: event.target.value,
+                    }))}
+                    placeholder="https://ejemplo.com/oferta"
+                  />
+
+                  <label className="calendar-style-label" htmlFor="day-media-link-text-input">
+                    <span>Texto corto</span>
+                  </label>
+                  <input
+                    id="day-media-link-text-input"
+                    type="text"
+                    value={dayDraft.media_link_text}
+                    onChange={(event) => setDayDraft((current) => ({
+                      ...current,
+                      media_link_text: event.target.value,
+                    }))}
+                    placeholder="Por ejemplo: Mira esta sorpresa"
+                  />
+
+                  {renderMediaLinkBlock({
+                    media_url: dayDraft.media_url,
+                    media_link_text: dayDraft.media_link_text,
+                  }, 'Enlace')}
+                </div>
+              ) : null}
+
+              {dayDraft.has_voucher ? (
+                <div className="calendar-style-section">
+                  <div className="calendar-style-label">
+                    <span>Vales</span>
+                  </div>
+
+                  <label className="calendar-style-label" htmlFor="day-voucher-title-input">
+                    <span>Título</span>
+                  </label>
+                  <input
+                    id="day-voucher-title-input"
+                    type="text"
+                    value={dayDraft.media_link_title}
+                    onChange={(event) => setDayDraft((current) => ({
+                      ...current,
+                      media_link_title: event.target.value,
+                    }))}
+                    placeholder="Título del vale"
+                  />
+
+                  <label className="calendar-style-label" htmlFor="day-voucher-description-input">
+                    <span>Descripción</span>
+                  </label>
+                  <textarea
+                    id="day-voucher-description-input"
+                    value={dayDraft.media_link_description}
+                    onChange={(event) => setDayDraft((current) => ({
+                      ...current,
+                      media_link_description: event.target.value,
+                    }))}
+                    placeholder="Escribe una breve descripción"
+                  />
+
+                  <div className="calendar-style-label">
+                    <span>Cantidad</span>
+                  </div>
+
+                  <div className="door-option-grid compact-grid">
+                    {[10, 20, 50, 75, 100].map((value) => {
+                      const isSelected = dayDraft.media_link_limit === value
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          className={`door-option-pill ${isSelected ? 'is-active' : ''}`}
+                          onClick={() => setDayDraft((current) => ({ ...current, media_link_limit: value }))}
+                        >
+                          {value}
+                        </button>
+                      )
+                    })}
+                    <button
+                      type="button"
+                      className={`door-option-pill ${dayDraft.media_link_limit === null ? 'is-active' : ''}`}
+                      onClick={() => setDayDraft((current) => ({ ...current, media_link_limit: null }))}
+                    >
+                      Ilimitado
+                    </button>
+                  </div>
+
+                  {dayDraft.media_link_limit !== null ? (
+                    <label className="calendar-style-label" htmlFor="day-voucher-limit-input">
+                      <span>Máximo</span>
+                    </label>
+                  ) : null}
+
+                  {dayDraft.media_link_limit !== null ? (
+                    <input
+                      id="day-voucher-limit-input"
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={dayDraft.media_link_limit ?? 10}
+                      onChange={(event) => {
+                        const nextValue = Number(event.target.value)
+                        setDayDraft((current) => ({
+                          ...current,
+                          media_link_limit: Number.isFinite(nextValue) && nextValue > 0 ? nextValue : null,
+                        }))
+                      }}
+                    />
+                  ) : null}
+
+                  {renderVoucherBlock({
+                    media_link_title: dayDraft.media_link_title,
+                    media_link_description: dayDraft.media_link_description,
+                    media_link_limit: dayDraft.media_link_limit,
+                  }, 'Vale')}
+                </div>
+              ) : null}
+
               {dayDraft.has_video ? (
                 <div className="calendar-style-section">
                   <label className="calendar-style-label" htmlFor="day-video-file-input">
@@ -4126,13 +4347,12 @@ function AdminCalendarDetailPage({ language }: { language: 'es' | 'en' }) {
                   </div>
                 ) : null}
 
-                {!getBooleanMetadataValue(selectedDay.metadata, 'has_video') && getBooleanMetadataValue(selectedDay.metadata, 'has_media_link') && getMetadataValue(selectedDay.metadata, 'media_url') ? (
-                  <div className="day-meta-block">
-                    <strong>{copy.link}</strong>
-                    <a href={getMetadataValue(selectedDay.metadata, 'media_url')} target="_blank" rel="noreferrer">
-                      {copy.viewDetail}
-                    </a>
-                  </div>
+                {!getBooleanMetadataValue(selectedDay.metadata, 'has_video') && getBooleanMetadataValue(selectedDay.metadata, 'has_media_link') ? (
+                  renderMediaLinkBlock(selectedDay.metadata, copy.link)
+                ) : null}
+
+                {!getBooleanMetadataValue(selectedDay.metadata, 'has_video') && getBooleanMetadataValue(selectedDay.metadata, 'has_voucher') ? (
+                  renderVoucherBlock(selectedDay.metadata, 'Vale')
                 ) : null}
               </div>
             </div>
@@ -4529,13 +4749,8 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
                   </div>
                 ) : null}
 
-                {!getBooleanMetadataValue(selectedDay.metadata, 'has_video') && getBooleanMetadataValue(selectedDay.metadata, 'has_media_link') && getMetadataValue(selectedDay.metadata, 'media_url') ? (
-                  <div className="day-meta-block">
-                    <strong>{copy.link}</strong>
-                    <a href={getMetadataValue(selectedDay.metadata, 'media_url')} target="_blank" rel="noreferrer">
-                      {copy.viewDetail}
-                    </a>
-                  </div>
+                {!getBooleanMetadataValue(selectedDay.metadata, 'has_video') && getBooleanMetadataValue(selectedDay.metadata, 'has_media_link') ? (
+                  renderMediaLinkBlock(selectedDay.metadata, copy.link)
                 ) : null}
               </div>
             </div>

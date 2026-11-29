@@ -112,6 +112,16 @@ def _has_calendar_access(request: Request, slug: str, calendar: Calendar) -> boo
     return request.cookies.get(f'calendar_{slug}') == slug
 
 
+def _can_view_day_content(request: Request, calendar: Calendar, day: CalendarDay, today: datetime) -> bool:
+    if _admin_has_preview_access(request, calendar):
+        return True
+    return _is_day_unlocked(calendar, day, today)
+
+
+def _can_serialize_day_as_unlocked(request: Request, calendar: Calendar, day: CalendarDay, today: datetime) -> bool:
+    return _can_view_day_content(request, calendar, day, today)
+
+
 @router.get('/calendars/{slug}')
 def public_calendar(slug: str, request: Request, db: Session = Depends(get_db)) -> dict:
     calendar = db.scalar(select(Calendar).where(Calendar.slug == slug))
@@ -137,7 +147,7 @@ def public_calendar_days(slug: str, request: Request, db: Session = Depends(get_
     today = datetime.utcnow()
     result = []
     for day in sorted(calendar.days, key=lambda item: item.day_number):
-        unlocked = _is_day_unlocked(calendar, day, today)
+        unlocked = _can_serialize_day_as_unlocked(request, calendar, day, today)
         result.append(_serialize_public_day(day, unlocked))
     return result
 
@@ -173,7 +183,7 @@ def public_day_detail(slug: str, day_number: int, request: Request, db: Session 
     if day is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Día no encontrado')
 
-    if not _is_day_unlocked(calendar, day, datetime.utcnow()):
+    if not _can_view_day_content(request, calendar, day, datetime.utcnow()):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Este contenido aún no está disponible')
 
     return _serialize_public_day(day, True)
@@ -193,7 +203,7 @@ def open_day(slug: str, day_number: int, request: Request, db: Session = Depends
     if day is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Día no encontrado')
 
-    if not _is_day_unlocked(calendar, day, datetime.utcnow()):
+    if not _can_view_day_content(request, calendar, day, datetime.utcnow()):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Este día aún no puede abrirse')
 
     event = OpenEvent(

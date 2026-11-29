@@ -1,5 +1,6 @@
 import sys
 import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -75,6 +76,48 @@ def test_public_calendar_is_exposed() -> None:
     response = client.get('/api/public/calendars/luchi-demo')
     assert response.status_code == 200
     assert response.json()['name'] == 'Luchi'
+
+
+def test_admin_preview_can_access_locked_day_detail() -> None:
+    isolated_client = TestClient(app)
+    email = f'admin-preview-{uuid.uuid4().hex[:8]}@example.com'
+    isolated_client.post('/api/auth/admin/register', json={'name': 'Admin Preview', 'email': email, 'password': 'secure-pass-123'})
+    isolated_client.post('/api/auth/admin/login', json={'email': email, 'password': 'secure-pass-123'})
+
+    slug = f'calendario-preview-{uuid.uuid4().hex[:8]}'
+    created = isolated_client.post(
+        '/api/calendars',
+        json={
+            'name': 'Calendario preview',
+            'slug': slug,
+            'description': 'Debe permitir vista previa para admins',
+            'password': 'secret-preview',
+            'theme': 'romantic',
+            'palette': {'primary': '#111111'},
+            'duration_days': 7,
+            'is_published': False,
+        },
+    )
+    assert created.status_code == 201
+
+    calendar_id = created.json()['id']
+    created_day = isolated_client.post(
+        f'/api/calendars/{calendar_id}/days',
+        json={
+            'day_number': 2,
+            'title': 'Día 2',
+            'content_type': 'message',
+            'content': 'Contenido del día 2',
+            'metadata': {'description': 'Mensaje del día 2'},
+            'unlock_date': (datetime.utcnow() + timedelta(days=1)).isoformat(),
+        },
+    )
+    assert created_day.status_code == 201
+
+    response = isolated_client.get(f'/api/public/calendars/{slug}/days/2')
+    assert response.status_code == 200
+    assert response.json()['day_number'] == 2
+    assert response.json()['content'] == 'Contenido del día 2'
 
 
 def test_missing_access_mode_defaults_to_code_protected_even_with_blank_password() -> None:

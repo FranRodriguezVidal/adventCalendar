@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
-import App, { resolveCalendarAccessState } from './App'
+import App, { getDoorImageList, getDoorStyleValue, resolveCalendarAccessState } from './App'
 
 describe('App routes', () => {
   it('renders the landing page', () => {
@@ -41,5 +41,21 @@ describe('App routes', () => {
       password: 'ADV-XYZ98765',
       isPublicWithoutCode: true,
     })
+  })
+
+  it('keeps door background images separate from message gallery images', () => {
+    expect(getDoorStyleValue('custom', 'https://example.com/door-bg.png')).toEqual(expect.objectContaining({
+      backgroundImage: 'url(https://example.com/door-bg.png)',
+    }))
+
+    expect(getDoorImageList({
+      door_image: 'https://example.com/door-bg.png',
+      door_images: ['https://example.com/gallery-1.png', 'https://example.com/gallery-2.png'],
+    })).toEqual([
+      'https://example.com/gallery-1.png',
+      'https://example.com/gallery-2.png',
+    ])
+
+    expect(getDoorImageList({ door_image: 'https://example.com/door-bg.png' })).toEqual([])
   })
 })

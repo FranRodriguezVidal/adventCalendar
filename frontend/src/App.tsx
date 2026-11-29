@@ -26,7 +26,7 @@ type CalendarSummary = {
   calendar_background_image?: string
   custom_layout?: string | null
   mosaic_scale?: number
-  door_style?: 'red' | 'ribbon' | 'gold' | 'custom'
+  door_style?: 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold'
   door_image?: string
   background_music?: MusicPresetKey
   background_music_url?: string
@@ -53,12 +53,13 @@ type PublicCalendar = {
   description: string | null
   theme: string
   duration_days: number
+  start_date?: string | null
   is_published: boolean
   calendar_background?: 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom'
   calendar_background_image?: string
   custom_layout?: string | null
   mosaic_scale?: number
-  door_style?: 'red' | 'ribbon' | 'gold' | 'custom'
+  door_style?: 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold'
   door_image?: string
   background_music?: MusicPresetKey
   background_music_url?: string
@@ -437,7 +438,8 @@ const getCustomLayoutStyle = (dayNumber: number, totalDays: number, layoutValue?
 }
 
 const buildDayMetadata = (draft: {
-  message: string
+  content?: string
+  message?: string
   quote: string
   game: string
   game_description: string
@@ -446,17 +448,134 @@ const buildDayMetadata = (draft: {
   notes: string
   media_url: string
   mood: string
-}) => ({
-  message: draft.message.trim(),
-  quote: draft.quote.trim(),
-  game: draft.game.trim(),
-  game_description: draft.game_description.trim(),
-  song_title: draft.song_title.trim(),
-  song_artist: draft.song_artist.trim(),
-  notes: draft.notes.trim(),
-  media_url: draft.media_url.trim(),
-  mood: draft.mood.trim(),
-})
+  door_style?: string
+  door_image?: string
+  door_images?: string[]
+}) => {
+  const messageText = ((draft.content || draft.message || '') as string).trim()
+
+  return {
+    message: messageText,
+    quote: draft.quote.trim(),
+    game: draft.game.trim(),
+    game_description: draft.game_description.trim(),
+    song_title: draft.song_title.trim(),
+    song_artist: draft.song_artist.trim(),
+    notes: draft.notes.trim(),
+    media_url: draft.media_url.trim(),
+    mood: draft.mood.trim(),
+    door_style: (draft.door_style ?? 'red').trim() || 'red',
+    door_image: draft.door_image?.trim() ?? '',
+    door_images: (draft.door_images ?? []).map((image) => image.trim()).filter(Boolean).slice(0, 5),
+  }
+}
+
+const parseDoorImages = (value: unknown): string[] => {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 5)
+  }
+
+  if (typeof value === 'string') {
+    const trimmedValue = value.trim()
+    if (!trimmedValue) return []
+
+    if (trimmedValue.startsWith('[') || trimmedValue.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmedValue) as unknown
+        return parseDoorImages(parsed)
+      } catch {
+        return [trimmedValue]
+      }
+    }
+
+    return trimmedValue
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 5)
+  }
+
+  return []
+}
+
+const getDoorDescriptionText = (day: Pick<PublicDay, 'content' | 'metadata'> | Pick<CalendarDay, 'content' | 'metadata'>) => {
+  const values = [
+    typeof day.content === 'string' ? day.content : '',
+    getMetadataValue(day.metadata, 'message'),
+    getMetadataValue(day.metadata, 'description'),
+    getMetadataValue(day.metadata, 'notes'),
+    getMetadataValue(day.metadata, 'quote'),
+  ]
+
+  return values
+    .map((value) => typeof value === 'string' ? value.trim() : '')
+    .find((value) => Boolean(value)) ?? ''
+}
+
+export const mergeGalleryImages = (currentImages: string[], newImages: string[]) => {
+  const combined = [...currentImages, ...newImages].filter((image) => Boolean(image.trim()))
+  const exceeded = combined.length > 5
+  return {
+    images: combined.slice(0, 5),
+    exceeded,
+  }
+}
+
+export const getDoorImageList = (metadata: Record<string, unknown> | undefined): string[] => {
+  return parseDoorImages(metadata?.door_images)
+}
+
+export const getDoorStyleValue = (doorStyle?: string | null, doorImage?: string | null) => {
+  const normalizedStyle = (doorStyle ?? '').trim().toLowerCase()
+  const customImage = (doorImage ?? '').trim()
+
+  if (normalizedStyle === 'custom' && customImage) {
+    return { backgroundImage: `url(${customImage})`, backgroundSize: 'cover', backgroundPosition: 'center', color: '#fff' }
+  }
+
+  if (normalizedStyle === 'navidad') {
+    return { backgroundImage: 'url(/fondo/navidad.avif)', backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', color: '#fff' }
+  }
+
+  if (normalizedStyle === 'flores') {
+    return { backgroundImage: 'url(/fondo/flores.avif)', backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', color: '#2d1e20' }
+  }
+
+  if (normalizedStyle === 'minimal') {
+    return { backgroundImage: 'url(/fondo/minimal.jpg)', backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', color: '#2d1e20' }
+  }
+
+  if (normalizedStyle === 'azul_mate') {
+    return { backgroundImage: 'url(/fondo/azul_mate.avif)', backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', color: '#fff' }
+  }
+
+  if (normalizedStyle === 'verde_mate') {
+    return { backgroundImage: 'url(/fondo/verde_mate.avif)', backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', color: '#fff' }
+  }
+
+  if (normalizedStyle === 'rojo_mate') {
+    return { backgroundImage: 'url(/fondo/rojo_mate.avif)', backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', color: '#fff' }
+  }
+
+  if (normalizedStyle === 'lazo') {
+    return { backgroundImage: 'url(/fondo/lazo.avif)', backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', color: '#fff' }
+  }
+
+  switch (normalizedStyle) {
+    case 'gold':
+      return { background: 'linear-gradient(135deg, #8a6500 0%, #d6b14d 100%)', color: '#fff' }
+    case 'ribbon':
+      return { background: 'linear-gradient(135deg, #9a2c52 0%, #d17d9e 100%)', color: '#fff' }
+    case 'white':
+      return { background: 'linear-gradient(135deg, #ffffff 0%, #f2f2f2 100%)', color: '#2d1e20' }
+    default:
+      return { background: 'linear-gradient(135deg, #7a1d39 0%, #a44a52 100%)', color: '#fff' }
+  }
+}
 
 const getMetadataValue = (metadata: Record<string, unknown> | undefined, key: string): string => {
   const value = metadata?.[key]
@@ -508,6 +627,61 @@ async function copyToClipboard(value: string) {
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(value)
   }
+}
+
+function DoorGallery({ images }: { images: string[] }) {
+  const [currentIndex, setCurrentIndex] = useState(0)
+
+  if (images.length === 0) {
+    return null
+  }
+
+  const hasMultiple = images.length > 1
+  const currentImage = images[currentIndex] ?? images[0]
+
+  return (
+    <div className="door-gallery-carousel-wrapper">
+      <div className="door-gallery-carousel">
+        {hasMultiple ? (
+          <button
+            type="button"
+            className="door-gallery-arrow door-gallery-arrow-left"
+            aria-label="Imagen anterior"
+            onClick={() => setCurrentIndex((current) => (current === 0 ? images.length - 1 : current - 1))}
+          >
+            ‹
+          </button>
+        ) : null}
+
+        <img src={currentImage} alt="Imagen de la puerta" className="door-gallery-main-image" />
+
+        {hasMultiple ? (
+          <button
+            type="button"
+            className="door-gallery-arrow door-gallery-arrow-right"
+            aria-label="Imagen siguiente"
+            onClick={() => setCurrentIndex((current) => (current === images.length - 1 ? 0 : current + 1))}
+          >
+            ›
+          </button>
+        ) : null}
+      </div>
+
+      {hasMultiple ? (
+        <div className="door-gallery-dots" aria-label="Selector de imágenes">
+          {images.map((image, index) => (
+            <button
+              key={`${image}-${index}`}
+              type="button"
+              className={`door-gallery-dot ${index === currentIndex ? 'active' : ''}`}
+              aria-label={`Ver imagen ${index + 1}`}
+              onClick={() => setCurrentIndex(index)}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
 }
 
 function PasswordInput({
@@ -1130,7 +1304,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
   const lastSavedEditorDraftRef = useRef<string | null>(null)
   const AUTOSAVE_DELAY_MS = 30000
 
-  const serializeEditorDraft = (draft: { name: string; slug: string; description: string; password: string; theme: string; duration_days: number; is_published: boolean; is_demo: boolean; is_public_without_code: boolean; calendar_background: 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom'; calendar_background_image: string; custom_layout: string; mosaic_scale: number; door_style: 'red' | 'ribbon' | 'gold' | 'custom'; door_image: string; background_music: MusicPresetKey; background_music_url: string } | null) => {
+  const serializeEditorDraft = (draft: { name: string; slug: string; description: string; password: string; theme: string; duration_days: number; is_published: boolean; is_demo: boolean; is_public_without_code: boolean; calendar_background: 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom'; calendar_background_image: string; custom_layout: string; mosaic_scale: number; door_style: 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold'; door_image: string; background_music: MusicPresetKey; background_music_url: string } | null) => {
     if (!draft) return null
 
     return JSON.stringify({
@@ -1177,6 +1351,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
   }, [calendarCarouselIndex, calendarPage, calendars, totalCalendarPages])
   const [editingDayId, setEditingDayId] = useState<number | null>(null)
   const [calendarEditorId, setCalendarEditorId] = useState<number | null>(null)
+  const [isSavingDayDraft, setIsSavingDayDraft] = useState(false)
   const [isEditingCalendarTitle, setIsEditingCalendarTitle] = useState(false)
   const [isDoorEditorPanelOpen, setIsDoorEditorPanelOpen] = useState(true)
   const [isDoorEditorModalOpen, setIsDoorEditorModalOpen] = useState(false)
@@ -1195,7 +1370,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     calendar_background_image: string
     custom_layout: string
     mosaic_scale: number
-    door_style: 'red' | 'ribbon' | 'gold' | 'custom'
+    door_style: 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold'
     door_image: string
     background_music: MusicPresetKey
     background_music_url: string
@@ -1213,17 +1388,20 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
 
   const [dayDraft, setDayDraft] = useState({
     day_number: 1,
-    title: 'Un detalle especial',
-    content: '¡Hoy te espera una sorpresa!',
-    message: 'Hoy te toca un mini detalle para sonreír.',
-    quote: 'La mejor parte del día es la que compartes.',
-    game: 'Juego del día',
-    game_description: 'Una pequeña sorpresa o reto para hacer juntos.',
-    song_title: 'Tema del día',
-    song_artist: 'Artista',
-    notes: 'Añade un recuerdo o un detalle especial.',
+    title: '',
+    content: '',
+    message: '',
+    quote: '',
+    game: '',
+    game_description: '',
+    song_title: '',
+    song_artist: '',
+    notes: '',
     media_url: '',
     mood: 'feliz',
+    door_style: 'red' as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold',
+    door_image: '',
+    door_images: [] as string[],
     content_type: 'message',
     is_unlocked_by_admin: false,
     unlock_date: '',
@@ -1231,17 +1409,20 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
 
   const buildEmptyDayDraft = (dayNumber = 1) => ({
     day_number: dayNumber,
-    title: 'Un detalle especial',
-    content: '¡Hoy te espera una sorpresa!',
-    message: 'Hoy te toca un mini detalle para sonreír.',
-    quote: 'La mejor parte del día es la que compartes.',
-    game: 'Juego del día',
-    game_description: 'Una pequeña sorpresa o reto para hacer juntos.',
-    song_title: 'Tema del día',
-    song_artist: 'Artista',
-    notes: 'Añade un recuerdo o un detalle especial.',
+    title: '',
+    content: '',
+    message: '',
+    quote: '',
+    game: '',
+    game_description: '',
+    song_title: '',
+    song_artist: '',
+    notes: '',
     media_url: '',
     mood: 'feliz',
+    door_style: 'red' as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold',
+    door_image: '',
+    door_images: [] as string[],
     content_type: 'message',
     is_unlocked_by_admin: false,
     unlock_date: '',
@@ -1251,6 +1432,10 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     setDayDraft(buildEmptyDayDraft(1))
     setEditingDayId(null)
     setIsDoorEditorModalOpen(false)
+  }
+
+  const resetCurrentDayForm = () => {
+    setDayDraft(buildEmptyDayDraft(1))
   }
 
   const loadCalendarDetails = async (calendarId: number) => {
@@ -1894,10 +2079,18 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
       return
     }
 
+    if (dayDraft.door_images.length > 5) {
+      setError('Solo puedes seleccionar hasta 5 fotos para el mensaje.')
+      return
+    }
+
+    setIsSavingDayDraft(true)
+
     try {
       const payload = {
         ...dayDraft,
         unlock_date: dayDraft.unlock_date || null,
+        door_images: dayDraft.door_images.slice(0, 5),
         metadata: buildDayMetadata(dayDraft),
       }
 
@@ -1918,6 +2111,8 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la puerta')
+    } finally {
+      setIsSavingDayDraft(false)
     }
   }
 
@@ -1926,8 +2121,8 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     setDayDraft({
       day_number: day.day_number,
       title: day.title,
-      content: day.content ?? '',
-      message: getMetadataValue(day.metadata, 'message'),
+      content: day.content || getMetadataValue(day.metadata, 'message') || '',
+      message: getMetadataValue(day.metadata, 'message') || day.content || '',
       quote: getMetadataValue(day.metadata, 'quote'),
       game: getMetadataValue(day.metadata, 'game'),
       game_description: getMetadataValue(day.metadata, 'game_description'),
@@ -1936,6 +2131,9 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
       notes: getMetadataValue(day.metadata, 'notes'),
       media_url: getMetadataValue(day.metadata, 'media_url'),
       mood: getMetadataValue(day.metadata, 'mood'),
+      door_style: (getMetadataValue(day.metadata, 'door_style') || 'red') as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold',
+      door_image: getMetadataValue(day.metadata, 'door_image') || '',
+      door_images: getDoorImageList(day.metadata),
       content_type: day.content_type,
       is_unlocked_by_admin: day.is_unlocked_by_admin,
       unlock_date: day.unlock_date ? new Date(day.unlock_date).toISOString().slice(0, 10) : '',
@@ -2531,6 +2729,9 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
 
                       {calendarEditorDraft?.door_style === 'custom' ? (
                         <div className="calendar-style-section">
+                          <label className="calendar-style-label" htmlFor="door-image-input">
+                            {language === 'en' ? 'Door image' : 'Imagen de la puerta'}
+                          </label>
                           <input
                             id="door-image-input"
                             type="file"
@@ -2581,6 +2782,16 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                       const existingDay = calendarDays.find((item) => item.day_number === dayNumber)
                       const isPuzzleLayout = calendarEditorDraft?.theme === 'puzzle' || calendarEditorDraft?.theme === 'mosaic'
                       const isCustomLayout = calendarEditorDraft?.theme === 'custom'
+                      const selectedDoorStyle = existingDay
+                        ? getDoorStyleValue(
+                            getMetadataValue(existingDay.metadata, 'door_style'),
+                            getMetadataValue(existingDay.metadata, 'door_image'),
+                          )
+                        : {
+                            background: 'linear-gradient(145deg, rgba(255,255,255,0.72), rgba(248, 228, 233, 0.9))',
+                            color: '#7a1d39',
+                            border: '1px solid rgba(122, 29, 57, 0.14)',
+                          }
 
                       return (
                         <div
@@ -2588,14 +2799,20 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                           className={`door-slot ${existingDay ? 'filled' : 'empty'} ${editingDayId === existingDay?.id ? 'active' : ''}`}
                           style={
                             isPuzzleLayout
-                              ? getPuzzleDayStyle(dayNumber, calendarEditorDraft?.duration_days ?? 1)
+                              ? {
+                                  ...selectedDoorStyle,
+                                  ...getPuzzleDayStyle(dayNumber, calendarEditorDraft?.duration_days ?? 1),
+                                }
                               : isCustomLayout
                                 ? {
+                                    ...selectedDoorStyle,
                                     ...getCustomLayoutStyle(dayNumber, calendarEditorDraft?.duration_days ?? 1, calendarEditorDraft?.custom_layout),
                                     position: 'absolute',
                                     cursor: 'grab',
                                   }
-                                : undefined
+                                : existingDay
+                                  ? selectedDoorStyle
+                                  : undefined
                           }
                           onPointerDown={(event) => handleCustomLayoutPointerDown(event, dayNumber, 'move')}
                         >
@@ -2973,77 +3190,154 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
 
             <form onSubmit={handleCreateDay} className="admin-form compact-form">
               <label>
-                Día
-                <input type="number" min={1} max={Math.max(1, calendarEditorDraft?.duration_days ?? 31)} value={dayDraft.day_number} onChange={(event) => setDayDraft({ ...dayDraft, day_number: Number(event.target.value) })} />
-              </label>
-              <label>
                 Título
                 <input value={dayDraft.title} onChange={(event) => setDayDraft({ ...dayDraft, title: event.target.value })} />
               </label>
               <label>
-                Mensaje principal
+                Texto del día (igual que verás en la vista previa)
                 <textarea value={dayDraft.content} onChange={(event) => setDayDraft({ ...dayDraft, content: event.target.value })} />
               </label>
-              <div className="field-grid">
-                <label>
-                  Mensaje extra
-                  <input value={dayDraft.message} onChange={(event) => setDayDraft({ ...dayDraft, message: event.target.value })} />
+
+              <div className="calendar-style-section">
+                <label className="calendar-style-label" htmlFor="day-door-style-select">
+                  Color de puerta
                 </label>
-                <label>
-                  Frase / detalle
-                  <input value={dayDraft.quote} onChange={(event) => setDayDraft({ ...dayDraft, quote: event.target.value })} />
-                </label>
-                <label>
-                  Juego
-                  <input value={dayDraft.game} onChange={(event) => setDayDraft({ ...dayDraft, game: event.target.value })} />
-                </label>
-                <label>
-                  Descripción del juego
-                  <input value={dayDraft.game_description} onChange={(event) => setDayDraft({ ...dayDraft, game_description: event.target.value })} />
-                </label>
-                <label>
-                  Canción
-                  <input value={dayDraft.song_title} onChange={(event) => setDayDraft({ ...dayDraft, song_title: event.target.value })} />
-                </label>
-                <label>
-                  Artista / playlist
-                  <input value={dayDraft.song_artist} onChange={(event) => setDayDraft({ ...dayDraft, song_artist: event.target.value })} />
-                </label>
-                <label>
-                  Enlace multimedia
-                  <input value={dayDraft.media_url} onChange={(event) => setDayDraft({ ...dayDraft, media_url: event.target.value })} />
-                </label>
-                <label>
-                  Estado emocional
-                  <input value={dayDraft.mood} onChange={(event) => setDayDraft({ ...dayDraft, mood: event.target.value })} />
-                </label>
-              </div>
-              <label>
-                Notas del día
-                <textarea value={dayDraft.notes} onChange={(event) => setDayDraft({ ...dayDraft, notes: event.target.value })} />
-              </label>
-              <label>
-                Tipo
-                <select value={dayDraft.content_type} onChange={(event) => setDayDraft({ ...dayDraft, content_type: event.target.value })}>
-                  <option value="message">Mensaje</option>
-                  <option value="image">Imagen</option>
-                  <option value="video">Video</option>
-                  <option value="activity">Actividad</option>
+                <select
+                  id="day-door-style-select"
+                  className="calendar-style-select"
+                  value={dayDraft.door_style ?? 'red'}
+                  onChange={(event) => {
+                    const nextValue = event.target.value as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold'
+                    setDayDraft((current) => ({ ...current, door_style: nextValue }))
+                  }}
+                >
+                  <option value="red">Rojo</option>
+                  <option value="lazo">Lazo</option>
+                  <option value="ribbon">Ribete</option>
+                  <option value="gold">Oro</option>
+                  <option value="white">Blanco</option>
+                  <option value="navidad">Navidad</option>
+                  <option value="flores">Flores</option>
+                  <option value="minimal">Minimal</option>
+                  <option value="azul_mate">Azul mate</option>
+                  <option value="verde_mate">Verde mate</option>
+                  <option value="rojo_mate">Rojo mate</option>
+                  <option value="custom">Imagen personalizada</option>
                 </select>
-              </label>
-              <label>
-                Fecha de desbloqueo
-                <input type="date" value={dayDraft.unlock_date} onChange={(event) => setDayDraft({ ...dayDraft, unlock_date: event.target.value })} />
-              </label>
-              <label className="checkbox-row">
-                <input type="checkbox" checked={dayDraft.is_unlocked_by_admin} onChange={(event) => setDayDraft({ ...dayDraft, is_unlocked_by_admin: event.target.checked })} />
-                Desbloquear manualmente
-              </label>
+              </div>
+
+              {dayDraft.door_style === 'custom' ? (
+                <div className="calendar-style-section">
+                  <label className="calendar-style-label" htmlFor="day-door-custom-image-input">
+                    Imagen de fondo de la puerta
+                  </label>
+                  <input
+                    id="day-door-custom-image-input"
+                    type="file"
+                    accept="image/*"
+                    className="calendar-style-input"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      if (!file) return
+
+                      const reader = new FileReader()
+                      reader.onload = () => {
+                        const nextValue = typeof reader.result === 'string' ? reader.result : ''
+                        if (!nextValue) return
+
+                        setDayDraft((current) => ({
+                          ...current,
+                          door_image: nextValue,
+                        }))
+                      }
+                      reader.readAsDataURL(file)
+                    }}
+                  />
+                </div>
+              ) : null}
+
+              <div className="calendar-style-section">
+                <label className="calendar-style-label" htmlFor="day-door-message-image-input">
+                  <span>Poner imágenes en el mensaje</span>
+                  <span className="form-help-text">(Máximo 5 fotos)</span>
+                </label>
+                <input
+                  id="day-door-message-image-input"
+                  type="file"
+                  accept="image/*"
+                  className="calendar-style-input"
+                  multiple
+                  onChange={(event) => {
+                    const files = Array.from(event.target.files ?? [])
+                    if (files.length === 0) return
+
+                    const readerPromises = files.map((file) => new Promise<string>((resolve) => {
+                      const reader = new FileReader()
+                      reader.onload = () => {
+                        const nextValue = typeof reader.result === 'string' ? reader.result : ''
+                        resolve(nextValue)
+                      }
+                      reader.onerror = () => resolve('')
+                      reader.readAsDataURL(file)
+                    }))
+
+                    void Promise.all(readerPromises).then((nextImages) => {
+                      const cleanedImages = nextImages.filter(Boolean)
+                      if (cleanedImages.length === 0) {
+                        event.target.value = ''
+                        return
+                      }
+
+                      setDayDraft((current) => {
+                        const { images: merged, exceeded } = mergeGalleryImages(current.door_images, cleanedImages)
+
+                        if (exceeded) {
+                          setError('Has superado el máximo de 5 fotos. Elimina alguna antes de añadir más.')
+                          event.target.value = ''
+                          return current
+                        }
+
+                        setError('')
+                        event.target.value = ''
+                        return {
+                          ...current,
+                          door_images: merged,
+                        }
+                      })
+                    })
+                  }}
+                />
+
+                {dayDraft.door_images.length > 0 ? (
+                  <div className="door-gallery-preview">
+                    {dayDraft.door_images.map((image, index) => (
+                      <div key={`${image}-${index}`} className="door-gallery-item">
+                        <img src={image} alt={`Imagen del mensaje ${index + 1}`} />
+                        <button
+                          type="button"
+                          className="door-gallery-remove"
+                          aria-label={`Eliminar imagen del mensaje ${index + 1}`}
+                          onClick={() => {
+                            const nextImages = dayDraft.door_images.filter((_, itemIndex) => itemIndex !== index)
+                            setDayDraft((current) => ({
+                              ...current,
+                              door_images: nextImages,
+                            }))
+                          }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
 
               <div className="calendar-create-actions">
+                <button type="button" className="btn btn-outline-warning" onClick={resetCurrentDayForm}>Restablecer</button>
                 <button type="button" className="btn btn-outline-secondary" onClick={resetDayDraft}>Cancelar</button>
-                <button type="submit" className="btn btn-primary">
-                  {editingDayId !== null ? 'Guardar puerta' : 'Añadir puerta'}
+                <button type="submit" className="btn btn-primary" disabled={isSavingDayDraft}>
+                  {isSavingDayDraft ? 'Guardando...' : (editingDayId !== null ? 'Guardar puerta' : 'Añadir puerta')}
                 </button>
               </div>
             </form>
@@ -3376,74 +3670,40 @@ function AdminCalendarDetailPage({ language }: { language: 'es' | 'en' }) {
             <button
               key={day.id}
               type="button"
-              className={`door-card ${day.content ? 'unlocked' : 'locked'}`}
-              onClick={() => day.content && setSelectedDay(day)}
+              className="door-card unlocked"
+              onClick={() => setSelectedDay(day)}
             >
               <span>{day.day_number}</span>
-              <small>{day.content ? day.title : copy.locked}</small>
+              <small>{day.title || copy.locked}</small>
             </button>
           ))}
         </div>
 
         {selectedDay ? (
-          <div className="door-detail">
-            <div className="door-detail-header">
-              <div>
-                <p className="eyebrow">{copy.day} {selectedDay.day_number}</p>
-                <h3>{selectedDay.title}</h3>
+          <div className="calendar-create-modal-backdrop" onClick={() => setSelectedDay(null)}>
+            <div className="calendar-create-modal door-detail-modal" onClick={(event) => event.stopPropagation()}>
+              <div className="door-detail-header">
+                <div>
+                  <p className="eyebrow">{copy.day} {selectedDay.day_number}</p>
+                  <h3>{selectedDay.title}</h3>
+                </div>
+                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedDay(null)}>{copy.close}</button>
               </div>
-              <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedDay(null)}>{copy.close}</button>
-            </div>
 
-            <div className="door-content-stack">
-              <p className="door-message">{selectedDay.content || copy.unavailable}</p>
+              <div className="door-content-stack">
+                <p className="door-message">{getDoorDescriptionText(selectedDay) || selectedDay.title}</p>
 
-              {getMetadataValue(selectedDay.metadata, 'message') ? (
-                <div className="day-meta-block">
-                  <strong>{copy.extraMessage}</strong>
-                  <p>{getMetadataValue(selectedDay.metadata, 'message')}</p>
-                </div>
-              ) : null}
+                <DoorGallery images={getDoorImageList(selectedDay.metadata)} />
 
-              {getMetadataValue(selectedDay.metadata, 'quote') ? (
-                <blockquote className="day-quote">“{getMetadataValue(selectedDay.metadata, 'quote')}”</blockquote>
-              ) : null}
-
-              {getMetadataValue(selectedDay.metadata, 'game') || getMetadataValue(selectedDay.metadata, 'game_description') ? (
-                <div className="day-meta-block">
-                  <strong>{copy.game}</strong>
-                  <p>{getMetadataValue(selectedDay.metadata, 'game')}</p>
-                  {getMetadataValue(selectedDay.metadata, 'game_description') ? (
-                    <small>{getMetadataValue(selectedDay.metadata, 'game_description')}</small>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {getMetadataValue(selectedDay.metadata, 'song_title') || getMetadataValue(selectedDay.metadata, 'song_artist') ? (
-                <div className="day-meta-block">
-                  <strong>{copy.song}</strong>
-                  <p>{getMetadataValue(selectedDay.metadata, 'song_title')}</p>
-                  {getMetadataValue(selectedDay.metadata, 'song_artist') ? (
-                    <small>{getMetadataValue(selectedDay.metadata, 'song_artist')}</small>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {getMetadataValue(selectedDay.metadata, 'notes') ? (
-                <div className="day-meta-block">
-                  <strong>{copy.notes}</strong>
-                  <p>{getMetadataValue(selectedDay.metadata, 'notes')}</p>
-                </div>
-              ) : null}
-
-              {getMetadataValue(selectedDay.metadata, 'media_url') ? (
-                <div className="day-meta-block">
-                  <strong>{copy.link}</strong>
-                  <a href={getMetadataValue(selectedDay.metadata, 'media_url')} target="_blank" rel="noreferrer">
-                    {copy.viewDetail}
-                  </a>
-                </div>
-              ) : null}
+                {getMetadataValue(selectedDay.metadata, 'media_url') ? (
+                  <div className="day-meta-block">
+                    <strong>{copy.link}</strong>
+                    <a href={getMetadataValue(selectedDay.metadata, 'media_url')} target="_blank" rel="noreferrer">
+                      {copy.viewDetail}
+                    </a>
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
         ) : null}
@@ -3496,31 +3756,79 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   const backgroundStyle = getCalendarBackgroundStyle(calendar?.calendar_background, calendar?.calendar_background_image)
 
   const doorsGridClassName = getCalendarLayoutClassName(calendar?.theme ?? 'week')
+  const isEditorPreview = Boolean((location.state as { fromEditor?: boolean } | null)?.fromEditor)
 
-  const doorStyle = calendar?.door_style === 'custom' && calendar.door_image
-    ? { backgroundImage: `url(${calendar.door_image})`, backgroundSize: 'cover', backgroundPosition: 'center', color: '#fff' }
-    : calendar?.door_style === 'gold'
-      ? { background: 'linear-gradient(135deg, #8a6500 0%, #d6b14d 100%)' }
-      : calendar?.door_style === 'ribbon'
-        ? { background: 'linear-gradient(135deg, #9a2c52 0%, #d17d9e 100%)' }
-        : { background: 'linear-gradient(135deg, #7a1d39 0%, #a44a52 100%)' }
+  const getDoorDescriptionText = (day: Pick<PublicDay, 'content' | 'metadata'>) => {
+    const values = [
+      typeof day.content === 'string' ? day.content : '',
+      getMetadataValue(day.metadata, 'message'),
+      getMetadataValue(day.metadata, 'description'),
+      getMetadataValue(day.metadata, 'notes'),
+      getMetadataValue(day.metadata, 'quote'),
+    ]
+
+    return values
+      .map((value) => typeof value === 'string' ? value.trim() : '')
+      .find((value) => Boolean(value)) ?? ''
+  }
+
+  const hasPublicDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'>) => {
+    if (typeof day.content === 'string' && day.content.trim()) return true
+    if (getDoorDescriptionText(day)) return true
+    return getDoorImageList(day.metadata).length > 0
+  }
+
+  const isPublicDayUnlocked = (day: PublicDay) => {
+    if (day.is_unlocked_by_admin) return true
+
+    const unlockDate = day.unlock_date ? new Date(day.unlock_date) : null
+    if (unlockDate && unlockDate > new Date()) {
+      return false
+    }
+
+    const baseDate = calendar?.start_date ? new Date(calendar.start_date) : new Date()
+    if (day.day_number < 1 || day.day_number > (calendar?.duration_days ?? 1)) {
+      return false
+    }
+
+    const today = new Date()
+    const diffDays = Math.floor(
+      (Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.UTC(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate())) / 86400000,
+    ) + 1
+
+    return diffDays >= day.day_number
+  }
+
+  const isPreviewDoorUnlocked = (day: PublicDay) => isEditorPreview || (isPublicDayUnlocked(day) && hasPublicDoorContent(day))
 
   const getPublicDoorStyle = (day: PublicDay) => {
-    const isFilled = Boolean(day.content)
+    const isFilled = isPreviewDoorUnlocked(day)
+    const dayDoorStyle = getDoorStyleValue(
+      getMetadataValue(day.metadata, 'door_style'),
+      getMetadataValue(day.metadata, 'door_image'),
+    )
+
+    const commonDoorStyle = {
+      ...dayDoorStyle,
+      ...(calendar?.theme === 'puzzle' || calendar?.theme === 'mosaic' ? getPuzzleDayStyle(day.day_number, calendar?.duration_days ?? 1) : {}),
+    }
 
     if (!isFilled) {
+      if (isEditorPreview) {
+        return {
+          ...commonDoorStyle,
+          border: 'none',
+          opacity: 1,
+        }
+      }
+
       return {
-        background: 'linear-gradient(145deg, rgba(255,255,255,0.72), rgba(248, 228, 233, 0.9))',
-        color: '#7a1d39',
-        border: '1px solid rgba(122, 29, 57, 0.14)',
-        ...(calendar?.theme === 'puzzle' || calendar?.theme === 'mosaic' ? getPuzzleDayStyle(day.day_number, calendar?.duration_days ?? 1) : {}),
+        ...commonDoorStyle,
+        opacity: 0.72,
       }
     }
 
-    return {
-      ...doorStyle,
-      ...(calendar?.theme === 'puzzle' || calendar?.theme === 'mosaic' ? getPuzzleDayStyle(day.day_number, calendar?.duration_days ?? 1) : {}),
-    }
+    return commonDoorStyle
   }
 
   const handleBackFromPublicCalendar = () => {
@@ -3702,10 +4010,12 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
             const isCustomLayout = calendar?.theme === 'custom'
 
             if (isPuzzleLayout || isCustomLayout) {
+              const isFilled = isEditorPreview || (isPublicDayUnlocked(day) && hasPublicDoorContent(day))
+
               return (
                 <div
                   key={day.id}
-                  className={`door-slot ${day.content ? 'filled' : 'empty'}`}
+                  className={`door-slot ${isFilled ? 'filled' : 'empty'}`}
                   style={
                     isCustomLayout
                       ? {
@@ -3717,88 +4027,56 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
                       : getPublicDoorStyle(day)
                   }
                 >
-                  <button type="button" className="door-slot-button" onClick={() => day.content && setSelectedDay(day)}>
+                  <button type="button" className="door-slot-button" onClick={() => isFilled && setSelectedDay(day)}>
                     <span className="door-slot-number">{day.day_number}</span>
-                    <span className="door-slot-label">{day.content ? day.title : copy.locked}</span>
+                    <span className="door-slot-label">{isFilled ? day.title : copy.locked}</span>
                   </button>
                 </div>
               )
             }
 
+            const isDoorVisibleInPreview = isEditorPreview || (isPublicDayUnlocked(day) && hasPublicDoorContent(day))
+
             return (
               <button
                 key={day.id}
                 type="button"
-                className={`door-card ${day.content ? 'unlocked' : 'locked'}`}
+                className={`door-card ${isDoorVisibleInPreview ? 'unlocked' : 'locked'}`}
                 style={getPublicDoorStyle(day)}
-                onClick={() => day.content && setSelectedDay(day)}
+                onClick={() => (isEditorPreview || (isPublicDayUnlocked(day) && hasPublicDoorContent(day))) && setSelectedDay(day)}
               >
                 <span>{day.day_number}</span>
-                <small>{day.content ? day.title : copy.locked}</small>
+                <small>{isDoorVisibleInPreview ? day.title : copy.locked}</small>
               </button>
             )
           })}
         </div>
 
         {selectedDay ? (
-          <div className="door-detail">
-            <div className="door-detail-header">
-              <div>
-                <p className="eyebrow">{copy.day} {selectedDay.day_number}</p>
-                <h3>{selectedDay.title}</h3>
+          <div className="calendar-create-modal-backdrop" onClick={() => setSelectedDay(null)}>
+            <div className="calendar-create-modal door-detail-modal" onClick={(event) => event.stopPropagation()}>
+              <div className="door-detail-header">
+                <div>
+                  <p className="eyebrow">{copy.day} {selectedDay.day_number}</p>
+                  <h3>{selectedDay.title}</h3>
+                </div>
+                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedDay(null)}>{copy.close}</button>
               </div>
-              <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedDay(null)}>{copy.close}</button>
-            </div>
 
-            <div className="door-content-stack">
-              <p className="door-message">{selectedDay.content || copy.unavailable}</p>
+              <div className="door-content-stack">
+                <p className="door-message">{getDoorDescriptionText(selectedDay) || selectedDay.title}</p>
 
-              {getMetadataValue(selectedDay.metadata, 'message') ? (
-                <div className="day-meta-block">
-                  <strong>{copy.extraMessage}</strong>
-                  <p>{getMetadataValue(selectedDay.metadata, 'message')}</p>
-                </div>
-              ) : null}
+                <DoorGallery images={getDoorImageList(selectedDay.metadata)} />
 
-              {getMetadataValue(selectedDay.metadata, 'quote') ? (
-                <blockquote className="day-quote">“{getMetadataValue(selectedDay.metadata, 'quote')}”</blockquote>
-              ) : null}
-
-              {getMetadataValue(selectedDay.metadata, 'game') || getMetadataValue(selectedDay.metadata, 'game_description') ? (
-                <div className="day-meta-block">
-                  <strong>{copy.game}</strong>
-                  <p>{getMetadataValue(selectedDay.metadata, 'game')}</p>
-                  {getMetadataValue(selectedDay.metadata, 'game_description') ? (
-                    <small>{getMetadataValue(selectedDay.metadata, 'game_description')}</small>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {getMetadataValue(selectedDay.metadata, 'song_title') || getMetadataValue(selectedDay.metadata, 'song_artist') ? (
-                <div className="day-meta-block">
-                  <strong>{copy.song}</strong>
-                  <p>{getMetadataValue(selectedDay.metadata, 'song_title')}</p>
-                  {getMetadataValue(selectedDay.metadata, 'song_artist') ? (
-                    <small>{getMetadataValue(selectedDay.metadata, 'song_artist')}</small>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {getMetadataValue(selectedDay.metadata, 'notes') ? (
-                <div className="day-meta-block">
-                  <strong>{copy.notes}</strong>
-                  <p>{getMetadataValue(selectedDay.metadata, 'notes')}</p>
-                </div>
-              ) : null}
-
-              {getMetadataValue(selectedDay.metadata, 'media_url') ? (
-                <div className="day-meta-block">
-                  <strong>{copy.link}</strong>
-                  <a href={getMetadataValue(selectedDay.metadata, 'media_url')} target="_blank" rel="noreferrer">
-                    {copy.viewDetail}
-                  </a>
-                </div>
-              ) : null}
+                {getMetadataValue(selectedDay.metadata, 'media_url') ? (
+                  <div className="day-meta-block">
+                    <strong>{copy.link}</strong>
+                    <a href={getMetadataValue(selectedDay.metadata, 'media_url')} target="_blank" rel="noreferrer">
+                      {copy.viewDetail}
+                    </a>
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
         ) : null}

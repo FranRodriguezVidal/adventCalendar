@@ -109,9 +109,13 @@ export const resolveCalendarAccessState = (calendarPassword?: string | null, _is
   }
 }
 
-const getCalendarLayoutClassName = (theme?: string | null) => {
+const isPuzzleLikeCalendarTheme = (theme?: string | null) => {
   const normalized = (theme || 'week').toLowerCase()
-  return normalized === 'puzzle' || normalized === 'mosaic' ? 'layout-puzzle' : 'layout-default'
+  return normalized === 'puzzle' || normalized === 'mosaic' || normalized === 'custom'
+}
+
+const getCalendarLayoutClassName = (theme?: string | null) => {
+  return isPuzzleLikeCalendarTheme(theme) ? 'layout-puzzle' : 'layout-default'
 }
 
 const getCalendarBackgroundStyle = (background?: 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | null, backgroundImage?: string | null) => {
@@ -448,6 +452,13 @@ const buildDayMetadata = (draft: {
   notes: string
   media_url: string
   mood: string
+  has_video?: boolean
+  has_music?: boolean
+  has_voucher?: boolean
+  has_gallery?: boolean
+  has_quote?: boolean
+  has_memory_game?: boolean
+  has_media_link?: boolean
   door_style?: string
   door_image?: string
   door_images?: string[]
@@ -464,10 +475,154 @@ const buildDayMetadata = (draft: {
     notes: draft.notes.trim(),
     media_url: draft.media_url.trim(),
     mood: draft.mood.trim(),
+    has_video: Boolean(draft.has_video),
+    has_music: Boolean(draft.has_music),
+    has_voucher: Boolean(draft.has_voucher),
+    has_gallery: Boolean(draft.has_gallery),
+    has_quote: Boolean(draft.has_quote),
+    has_memory_game: Boolean(draft.has_memory_game),
+    has_media_link: Boolean(draft.has_media_link),
     door_style: (draft.door_style ?? 'red').trim() || 'red',
     door_image: draft.door_image?.trim() ?? '',
     door_images: (draft.door_images ?? []).map((image) => image.trim()).filter(Boolean).slice(0, 5),
   }
+}
+
+const MAX_SHORT_VIDEO_SECONDS = 60
+
+const readMediaAsDataUrl = (file: File, kind: 'audio' | 'video'): Promise<string> => new Promise((resolve, reject) => {
+  if (kind === 'audio' && !file.type.startsWith('audio/')) {
+    reject(new Error('El archivo debe ser un audio válido.'))
+    return
+  }
+
+  if (kind === 'video' && !file.type.startsWith('video/')) {
+    reject(new Error('El archivo debe ser un video válido.'))
+    return
+  }
+
+  const reader = new FileReader()
+  reader.onload = () => {
+    const nextValue = typeof reader.result === 'string' ? reader.result : ''
+    if (!nextValue) {
+      reject(new Error(kind === 'audio' ? 'No se pudo leer la canción.' : 'No se pudo leer el video.'))
+      return
+    }
+
+    if (kind === 'video') {
+      const objectUrl = URL.createObjectURL(file)
+      const video = document.createElement('video')
+
+      video.preload = 'metadata'
+      video.onloadedmetadata = () => {
+        const duration = Number.isFinite(video.duration) ? video.duration : 0
+        URL.revokeObjectURL(objectUrl)
+
+        if (duration > MAX_SHORT_VIDEO_SECONDS) {
+          reject(new Error('El video debe durar 60 segundos o menos.'))
+          return
+        }
+
+        resolve(nextValue)
+      }
+
+      video.onerror = () => {
+        URL.revokeObjectURL(objectUrl)
+        reject(new Error('No se pudo cargar el video.'))
+      }
+
+      video.src = objectUrl
+      return
+    }
+
+    resolve(nextValue)
+  }
+
+  reader.onerror = () => reject(new Error(kind === 'audio' ? 'No se pudo leer la canción.' : 'No se pudo leer el video.'))
+  reader.readAsDataURL(file)
+})
+
+const readVideoAsDataUrl = (file: File): Promise<string> => readMediaAsDataUrl(file, 'video')
+
+function MusicPlayerCard({ src, title, artist }: { src: string; title?: string; artist?: string }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [volume, setVolume] = useState(0.75)
+  const isPlayableAudio = src.startsWith('data:audio/') || /^https?:\/\/.*\.(mp3|wav|ogg|m4a|aac|flac)(?:[?#].*)?$/i.test(src)
+
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio || !isPlayableAudio) return
+
+    audio.volume = volume
+    if (isPlaying) {
+      void audio.play().catch(() => setIsPlaying(false))
+    } else {
+      audio.pause()
+    }
+  }, [isPlaying, volume, src, isPlayableAudio])
+
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio || !isPlayableAudio) return
+
+    audio.volume = volume
+    audio.load()
+  }, [src, isPlayableAudio, volume])
+
+  return (
+    <div className="day-music-box">
+      <div className="day-music-main">
+        <div className="music-equalizer" aria-hidden="true">
+          {Array.from({ length: 7 }, (_, index) => (
+            <span key={index} style={{ animationDelay: `${index * 120}ms` }} className={isPlaying ? 'is-active' : ''} />
+          ))}
+        </div>
+
+        <div className="music-meta">
+          <span className="music-tag">Música</span>
+          <strong>{title || 'Canción'}</strong>
+          <small>{artist || 'Audio incluido'}</small>
+        </div>
+      </div>
+
+      <div className="music-player-actions">
+        <button
+          type="button"
+          className="music-play-button"
+          onClick={() => {
+            if (!isPlayableAudio) {
+              window.open(src, '_blank', 'noopener,noreferrer')
+              return
+            }
+
+            setIsPlaying((current) => !current)
+          }}
+        >
+          {isPlayableAudio ? (isPlaying ? 'Pausa' : 'Play') : 'Abrir'}
+        </button>
+
+        <label className="music-volume-control" aria-label="Control de volumen">
+          <span>{volume === 0 ? '🔇' : '🔊'}</span>
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value={volume}
+            onChange={(event) => setVolume(Number(event.target.value))}
+            disabled={!isPlayableAudio}
+          />
+        </label>
+      </div>
+
+      {isPlayableAudio ? <audio ref={audioRef} src={src} loop /> : (
+        <a className="music-link-button" href={src} target="_blank" rel="noreferrer">
+          Abrir enlace de música
+        </a>
+      )}
+    </div>
+  )
 }
 
 const parseDoorImages = (value: unknown): string[] => {
@@ -509,11 +664,74 @@ const getDoorDescriptionText = (day: Pick<PublicDay, 'content' | 'metadata'> | P
     getMetadataValue(day.metadata, 'description'),
     getMetadataValue(day.metadata, 'notes'),
     getMetadataValue(day.metadata, 'quote'),
+    getMetadataValue(day.metadata, 'song_title'),
+    getMetadataValue(day.metadata, 'song_artist'),
+    getMetadataValue(day.metadata, 'game'),
+    getMetadataValue(day.metadata, 'game_description'),
   ]
 
   return values
     .map((value) => typeof value === 'string' ? value.trim() : '')
     .find((value) => Boolean(value)) ?? ''
+}
+
+export const hasDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'> | Pick<CalendarDay, 'content' | 'metadata'>) => {
+  if (typeof day.content === 'string' && day.content.trim()) return true
+  if (getDoorDescriptionText(day)) return true
+
+  const galleryImages = getDoorImageList(day.metadata)
+  if (galleryImages.length > 0) return true
+
+  if (getBooleanMetadataValue(day.metadata, 'has_gallery') && getDoorImageList(day.metadata).length > 0) return true
+
+  const mediaUrl = getMetadataValue(day.metadata, 'media_url')
+  if (mediaUrl) {
+    if (getBooleanMetadataValue(day.metadata, 'has_video')) return true
+    if (getBooleanMetadataValue(day.metadata, 'has_music')) return true
+    if (getBooleanMetadataValue(day.metadata, 'has_media_link')) return true
+  }
+
+  if (getBooleanMetadataValue(day.metadata, 'has_memory_game')) {
+    const game = getMetadataValue(day.metadata, 'game')
+    const gameDescription = getMetadataValue(day.metadata, 'game_description')
+    if (game || gameDescription) return true
+  }
+
+  if (getBooleanMetadataValue(day.metadata, 'has_voucher')) {
+    const voucher = getMetadataValue(day.metadata, 'notes')
+    if (voucher) return true
+  }
+
+  return false
+}
+
+const buildPublicDoorStyle = (day: Pick<PublicDay, 'metadata' | 'day_number'>, calendarTheme?: string | null, durationDays?: number, isFilled = true, isEditorPreview = false) => {
+  const dayDoorStyle = getDoorStyleValue(
+    getMetadataValue(day.metadata, 'door_style'),
+    getMetadataValue(day.metadata, 'door_image'),
+  )
+
+  const commonDoorStyle = {
+    ...dayDoorStyle,
+    ...(calendarTheme === 'puzzle' || calendarTheme === 'mosaic' ? getPuzzleDayStyle(day.day_number, durationDays ?? 1) : {}),
+  }
+
+  if (!isFilled) {
+    if (isEditorPreview) {
+      return {
+        ...commonDoorStyle,
+        border: 'none',
+        opacity: 1,
+      }
+    }
+
+    return {
+      ...commonDoorStyle,
+      opacity: 0.72,
+    }
+  }
+
+  return commonDoorStyle
 }
 
 export const mergeGalleryImages = (currentImages: string[], newImages: string[]) => {
@@ -580,6 +798,21 @@ export const getDoorStyleValue = (doorStyle?: string | null, doorImage?: string 
 const getMetadataValue = (metadata: Record<string, unknown> | undefined, key: string): string => {
   const value = metadata?.[key]
   return typeof value === 'string' ? value : ''
+}
+
+const getBooleanMetadataValue = (metadata: Record<string, unknown> | undefined, key: string): boolean => {
+  const value = metadata?.[key]
+
+  if (typeof value === 'boolean') {
+    return value
+  }
+
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase()
+    return normalized === 'true' || normalized === '1' || normalized === 'yes'
+  }
+
+  return false
 }
 
 const isDefaultTemplateCalendar = (calendar: Pick<CalendarSummary, 'is_demo' | 'is_published' | 'slug' | 'name'>): boolean => {
@@ -1399,6 +1632,13 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     notes: '',
     media_url: '',
     mood: 'feliz',
+    has_video: false,
+    has_music: false,
+    has_voucher: false,
+    has_gallery: false,
+    has_quote: false,
+    has_memory_game: false,
+    has_media_link: false,
     door_style: 'red' as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold',
     door_image: '',
     door_images: [] as string[],
@@ -1420,6 +1660,13 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     notes: '',
     media_url: '',
     mood: 'feliz',
+    has_video: false,
+    has_music: false,
+    has_voucher: false,
+    has_gallery: false,
+    has_quote: false,
+    has_memory_game: false,
+    has_media_link: false,
     door_style: 'red' as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold',
     door_image: '',
     door_images: [] as string[],
@@ -2131,6 +2378,13 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
       notes: getMetadataValue(day.metadata, 'notes'),
       media_url: getMetadataValue(day.metadata, 'media_url'),
       mood: getMetadataValue(day.metadata, 'mood'),
+      has_video: getBooleanMetadataValue(day.metadata, 'has_video'),
+      has_music: getBooleanMetadataValue(day.metadata, 'has_music'),
+      has_voucher: getBooleanMetadataValue(day.metadata, 'has_voucher'),
+      has_gallery: getBooleanMetadataValue(day.metadata, 'has_gallery'),
+      has_quote: getBooleanMetadataValue(day.metadata, 'has_quote'),
+      has_memory_game: getBooleanMetadataValue(day.metadata, 'has_memory_game'),
+      has_media_link: getBooleanMetadataValue(day.metadata, 'has_media_link'),
       door_style: (getMetadataValue(day.metadata, 'door_style') || 'red') as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold',
       door_image: getMetadataValue(day.metadata, 'door_image') || '',
       door_images: getDoorImageList(day.metadata),
@@ -3189,42 +3443,153 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
             </div>
 
             <form onSubmit={handleCreateDay} className="admin-form compact-form">
-              <label>
-                Título
-                <input value={dayDraft.title} onChange={(event) => setDayDraft({ ...dayDraft, title: event.target.value })} />
-              </label>
+              <div className="door-editor-split-fields">
+                <label className="door-editor-field">
+                  Título
+                  <input value={dayDraft.title} onChange={(event) => setDayDraft({ ...dayDraft, title: event.target.value })} />
+                </label>
+
+                <div className="door-editor-field calendar-style-section">
+                  <label className="calendar-style-label" htmlFor="day-door-style-select">
+                    Color de puerta
+                  </label>
+                  <select
+                    id="day-door-style-select"
+                    className="calendar-style-select"
+                    value={dayDraft.door_style ?? 'red'}
+                    onChange={(event) => {
+                      const nextValue = event.target.value as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold'
+                      setDayDraft((current) => ({ ...current, door_style: nextValue }))
+                    }}
+                  >
+                    <option value="red">Rojo</option>
+                    <option value="lazo">Lazo</option>
+                    <option value="ribbon">Ribete</option>
+                    <option value="gold">Oro</option>
+                    <option value="white">Blanco</option>
+                    <option value="navidad">Navidad</option>
+                    <option value="flores">Flores</option>
+                    <option value="minimal">Minimal</option>
+                    <option value="azul_mate">Azul mate</option>
+                    <option value="verde_mate">Verde mate</option>
+                    <option value="rojo_mate">Rojo mate</option>
+                    <option value="custom">Imagen personalizada</option>
+                  </select>
+                </div>
+              </div>
+
               <label>
                 Texto del día (igual que verás en la vista previa)
                 <textarea value={dayDraft.content} onChange={(event) => setDayDraft({ ...dayDraft, content: event.target.value })} />
               </label>
 
-              <div className="calendar-style-section">
-                <label className="calendar-style-label" htmlFor="day-door-style-select">
-                  Color de puerta
-                </label>
-                <select
-                  id="day-door-style-select"
-                  className="calendar-style-select"
-                  value={dayDraft.door_style ?? 'red'}
-                  onChange={(event) => {
-                    const nextValue = event.target.value as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold'
-                    setDayDraft((current) => ({ ...current, door_style: nextValue }))
-                  }}
-                >
-                  <option value="red">Rojo</option>
-                  <option value="lazo">Lazo</option>
-                  <option value="ribbon">Ribete</option>
-                  <option value="gold">Oro</option>
-                  <option value="white">Blanco</option>
-                  <option value="navidad">Navidad</option>
-                  <option value="flores">Flores</option>
-                  <option value="minimal">Minimal</option>
-                  <option value="azul_mate">Azul mate</option>
-                  <option value="verde_mate">Verde mate</option>
-                  <option value="rojo_mate">Rojo mate</option>
-                  <option value="custom">Imagen personalizada</option>
-                </select>
+              <div className="door-option-grid">
+                {[
+                  { key: 'has_video' as const, label: 'Video' },
+                  { key: 'has_music' as const, label: 'Música' },
+                  { key: 'has_voucher' as const, label: 'Vales' },
+                  { key: 'has_gallery' as const, label: 'Fotos' },
+                  { key: 'has_memory_game' as const, label: 'Juego memoria' },
+                  { key: 'has_media_link' as const, label: 'Enlace media' },
+                ].map((option) => {
+                  const isChecked = Boolean(dayDraft[option.key])
+
+                  return (
+                    <label key={option.key} className={`door-option-pill ${isChecked ? 'is-active' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={(event) => setDayDraft({ ...dayDraft, [option.key]: event.target.checked })}
+                      />
+                      <span>{option.label}</span>
+                    </label>
+                  )
+                })}
               </div>
+
+              {dayDraft.has_music ? (
+                <div className="calendar-style-section">
+                  <label className="calendar-style-label" htmlFor="day-music-url-input">
+                    <span>Enlace de la canción</span>
+                    <span className="form-help-text">Pega un enlace de Spotify, YouTube o una pista directa. Así no hace falta subir una canción entera.</span>
+                  </label>
+
+                  <input
+                    id="day-music-url-input"
+                    type="url"
+                    value={dayDraft.media_url}
+                    onChange={(event) => setDayDraft((current) => ({
+                      ...current,
+                      media_url: event.target.value,
+                    }))}
+                    placeholder="https://open.spotify.com/track/... o https://youtu.be/..."
+                  />
+
+                  {dayDraft.media_url ? (
+                    (() => {
+                      const hasPlayableAudio = /^https?:\/\//i.test(dayDraft.media_url) && !/spotify\.com|youtu\.be|youtube\.com/i.test(dayDraft.media_url)
+                      if (hasPlayableAudio) {
+                        return <MusicPlayerCard src={dayDraft.media_url} title={dayDraft.song_title || 'Canción'} artist={dayDraft.song_artist || 'Audio incluido'} />
+                      }
+
+                      return (
+                        <div className="day-meta-block">
+                          <strong>Música</strong>
+                          <a href={dayDraft.media_url} target="_blank" rel="noreferrer">
+                            Abrir enlace de música
+                          </a>
+                        </div>
+                      )
+                    })()
+                  ) : null}
+                </div>
+              ) : null}
+
+              {dayDraft.has_video ? (
+                <div className="calendar-style-section">
+                  <label className="calendar-style-label" htmlFor="day-video-file-input">
+                    <span>Video corto del día</span>
+                    <span className="form-help-text">Máximo 60 segundos</span>
+                  </label>
+
+                  <div className="video-picker-row">
+                    <label className="btn btn-outline-primary btn-sm" htmlFor="day-video-file-input">
+                      Elegir video
+                    </label>
+                    <input
+                      id="day-video-file-input"
+                      type="file"
+                      accept="video/*"
+                      className="video-hidden-input"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0]
+                        if (!file) return
+
+                        void readVideoAsDataUrl(file)
+                          .then((nextValue) => {
+                            setDayDraft((current) => ({
+                              ...current,
+                              media_url: nextValue,
+                            }))
+                            setError('')
+                            event.target.value = ''
+                          })
+                          .catch((err) => {
+                            setError(err instanceof Error ? err.message : 'El video no es válido.')
+                            event.target.value = ''
+                          })
+                      }}
+                    />
+                    {dayDraft.media_url ? <span className="form-help-text">Video listo</span> : null}
+                  </div>
+
+                  {dayDraft.media_url ? (
+                    <div className="day-video-box">
+                      <video controls src={dayDraft.media_url} />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               {dayDraft.door_style === 'custom' ? (
                 <div className="calendar-style-section">
@@ -3256,82 +3621,84 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                 </div>
               ) : null}
 
-              <div className="calendar-style-section">
-                <label className="calendar-style-label" htmlFor="day-door-message-image-input">
-                  <span>Poner imágenes en el mensaje</span>
-                  <span className="form-help-text">(Máximo 5 fotos)</span>
-                </label>
-                <input
-                  id="day-door-message-image-input"
-                  type="file"
-                  accept="image/*"
-                  className="calendar-style-input"
-                  multiple
-                  onChange={(event) => {
-                    const files = Array.from(event.target.files ?? [])
-                    if (files.length === 0) return
+              {dayDraft.has_gallery ? (
+                <div className="calendar-style-section">
+                  <label className="calendar-style-label" htmlFor="day-door-message-image-input">
+                    <span>Poner imágenes en el mensaje</span>
+                    <span className="form-help-text">(Máximo 5 fotos)</span>
+                  </label>
+                  <input
+                    id="day-door-message-image-input"
+                    type="file"
+                    accept="image/*"
+                    className="calendar-style-input"
+                    multiple
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files ?? [])
+                      if (files.length === 0) return
 
-                    const readerPromises = files.map((file) => new Promise<string>((resolve) => {
-                      const reader = new FileReader()
-                      reader.onload = () => {
-                        const nextValue = typeof reader.result === 'string' ? reader.result : ''
-                        resolve(nextValue)
-                      }
-                      reader.onerror = () => resolve('')
-                      reader.readAsDataURL(file)
-                    }))
+                      const readerPromises = files.map((file) => new Promise<string>((resolve) => {
+                        const reader = new FileReader()
+                        reader.onload = () => {
+                          const nextValue = typeof reader.result === 'string' ? reader.result : ''
+                          resolve(nextValue)
+                        }
+                        reader.onerror = () => resolve('')
+                        reader.readAsDataURL(file)
+                      }))
 
-                    void Promise.all(readerPromises).then((nextImages) => {
-                      const cleanedImages = nextImages.filter(Boolean)
-                      if (cleanedImages.length === 0) {
-                        event.target.value = ''
-                        return
-                      }
-
-                      setDayDraft((current) => {
-                        const { images: merged, exceeded } = mergeGalleryImages(current.door_images, cleanedImages)
-
-                        if (exceeded) {
-                          setError('Has superado el máximo de 5 fotos. Elimina alguna antes de añadir más.')
+                      void Promise.all(readerPromises).then((nextImages) => {
+                        const cleanedImages = nextImages.filter(Boolean)
+                        if (cleanedImages.length === 0) {
                           event.target.value = ''
-                          return current
+                          return
                         }
 
-                        setError('')
-                        event.target.value = ''
-                        return {
-                          ...current,
-                          door_images: merged,
-                        }
+                        setDayDraft((current) => {
+                          const { images: merged, exceeded } = mergeGalleryImages(current.door_images, cleanedImages)
+
+                          if (exceeded) {
+                            setError('Has superado el máximo de 5 fotos. Elimina alguna antes de añadir más.')
+                            event.target.value = ''
+                            return current
+                          }
+
+                          setError('')
+                          event.target.value = ''
+                          return {
+                            ...current,
+                            door_images: merged,
+                          }
+                        })
                       })
-                    })
-                  }}
-                />
+                    }}
+                  />
 
-                {dayDraft.door_images.length > 0 ? (
-                  <div className="door-gallery-preview">
-                    {dayDraft.door_images.map((image, index) => (
-                      <div key={`${image}-${index}`} className="door-gallery-item">
-                        <img src={image} alt={`Imagen del mensaje ${index + 1}`} />
-                        <button
-                          type="button"
-                          className="door-gallery-remove"
-                          aria-label={`Eliminar imagen del mensaje ${index + 1}`}
-                          onClick={() => {
-                            const nextImages = dayDraft.door_images.filter((_, itemIndex) => itemIndex !== index)
-                            setDayDraft((current) => ({
-                              ...current,
-                              door_images: nextImages,
-                            }))
-                          }}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
+                  {dayDraft.door_images.length > 0 ? (
+                    <div className="door-gallery-preview">
+                      {dayDraft.door_images.map((image, index) => (
+                        <div key={`${image}-${index}`} className="door-gallery-item">
+                          <img src={image} alt={`Imagen del mensaje ${index + 1}`} />
+                          <button
+                            type="button"
+                            className="door-gallery-remove"
+                            aria-label={`Eliminar imagen del mensaje ${index + 1}`}
+                            onClick={() => {
+                              const nextImages = dayDraft.door_images.filter((_, itemIndex) => itemIndex !== index)
+                              setDayDraft((current) => ({
+                                ...current,
+                                door_images: nextImages,
+                              }))
+                            }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               <div className="calendar-create-actions">
                 <button type="button" className="btn btn-outline-warning" onClick={resetCurrentDayForm}>Restablecer</button>
@@ -3665,18 +4032,44 @@ function AdminCalendarDetailPage({ language }: { language: 'es' | 'en' }) {
           ) : null}
         </div>
 
-        <div className="doors-grid">
-          {days.map((day) => (
-            <button
-              key={day.id}
-              type="button"
-              className="door-card unlocked"
-              onClick={() => setSelectedDay(day)}
-            >
-              <span>{day.day_number}</span>
-              <small>{day.title || copy.locked}</small>
-            </button>
-          ))}
+        <div className={isPuzzleLikeCalendarTheme(calendar?.theme) ? 'door-slot-grid layout-puzzle' : `doors-grid ${getCalendarLayoutClassName(calendar?.theme ?? 'week')}`}>
+          {days.map((day) => {
+            if (isPuzzleLikeCalendarTheme(calendar?.theme)) {
+              const puzzleStyle = buildPublicDoorStyle(day, calendar?.theme, calendar?.duration_days, true, false)
+
+              return (
+                <div
+                  key={day.id}
+                  className="door-slot filled"
+                  style={
+                    {
+                      ...puzzleStyle,
+                      ...getPuzzleDayStyle(day.day_number, calendar?.duration_days ?? 1),
+                      position: 'relative',
+                    }
+                  }
+                >
+                  <button type="button" className="door-slot-button" onClick={() => setSelectedDay(day)}>
+                    <span className="door-slot-number">{day.day_number}</span>
+                    <span className="door-slot-label">{day.title || copy.locked}</span>
+                  </button>
+                </div>
+              )
+            }
+
+            return (
+              <button
+                key={day.id}
+                type="button"
+                className="door-card unlocked"
+                style={buildPublicDoorStyle(day, calendar?.theme, calendar?.duration_days, true, false)}
+                onClick={() => setSelectedDay(day)}
+              >
+                <span>{day.day_number}</span>
+                <small>{day.title || copy.locked}</small>
+              </button>
+            )
+          })}
         </div>
 
         {selectedDay ? (
@@ -3693,9 +4086,47 @@ function AdminCalendarDetailPage({ language }: { language: 'es' | 'en' }) {
               <div className="door-content-stack">
                 <p className="door-message">{getDoorDescriptionText(selectedDay) || selectedDay.title}</p>
 
-                <DoorGallery images={getDoorImageList(selectedDay.metadata)} />
+                {getBooleanMetadataValue(selectedDay.metadata, 'has_music') ? (
+                  getMetadataValue(selectedDay.metadata, 'media_url') ? (
+                    <MusicPlayerCard
+                      src={getMetadataValue(selectedDay.metadata, 'media_url')}
+                      title={getMetadataValue(selectedDay.metadata, 'song_title') || 'Canción'}
+                      artist={getMetadataValue(selectedDay.metadata, 'song_artist') || 'Audio incluido'}
+                    />
+                  ) : (
+                    <div className="day-meta-block">
+                      <strong>Música</strong>
+                      <span>
+                        {[
+                          getMetadataValue(selectedDay.metadata, 'song_title'),
+                          getMetadataValue(selectedDay.metadata, 'song_artist'),
+                        ].filter(Boolean).join(' — ') || 'Música incluida'}
+                      </span>
+                    </div>
+                  )
+                ) : null}
 
-                {getMetadataValue(selectedDay.metadata, 'media_url') ? (
+                {getBooleanMetadataValue(selectedDay.metadata, 'has_memory_game') && (
+                  getMetadataValue(selectedDay.metadata, 'game') ||
+                  getMetadataValue(selectedDay.metadata, 'game_description')
+                ) ? (
+                  <div className="day-meta-block">
+                    <strong>Juego</strong>
+                    <span>{getMetadataValue(selectedDay.metadata, 'game') || getMetadataValue(selectedDay.metadata, 'game_description')}</span>
+                  </div>
+                ) : null}
+
+                {getBooleanMetadataValue(selectedDay.metadata, 'has_gallery') && getDoorImageList(selectedDay.metadata).length > 0 ? (
+                  <DoorGallery images={getDoorImageList(selectedDay.metadata)} />
+                ) : null}
+
+                {getBooleanMetadataValue(selectedDay.metadata, 'has_video') && getMetadataValue(selectedDay.metadata, 'media_url') ? (
+                  <div className="day-video-box">
+                    <video controls src={getMetadataValue(selectedDay.metadata, 'media_url')} />
+                  </div>
+                ) : null}
+
+                {!getBooleanMetadataValue(selectedDay.metadata, 'has_video') && getBooleanMetadataValue(selectedDay.metadata, 'has_media_link') && getMetadataValue(selectedDay.metadata, 'media_url') ? (
                   <div className="day-meta-block">
                     <strong>{copy.link}</strong>
                     <a href={getMetadataValue(selectedDay.metadata, 'media_url')} target="_blank" rel="noreferrer">
@@ -3772,11 +4203,7 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
       .find((value) => Boolean(value)) ?? ''
   }
 
-  const hasPublicDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'>) => {
-    if (typeof day.content === 'string' && day.content.trim()) return true
-    if (getDoorDescriptionText(day)) return true
-    return getDoorImageList(day.metadata).length > 0
-  }
+  const hasPublicDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'>) => hasDoorContent(day)
 
   const isPublicDayUnlocked = (day: PublicDay) => {
     if (day.is_unlocked_by_admin) return true
@@ -3803,32 +4230,7 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
 
   const getPublicDoorStyle = (day: PublicDay) => {
     const isFilled = isPreviewDoorUnlocked(day)
-    const dayDoorStyle = getDoorStyleValue(
-      getMetadataValue(day.metadata, 'door_style'),
-      getMetadataValue(day.metadata, 'door_image'),
-    )
-
-    const commonDoorStyle = {
-      ...dayDoorStyle,
-      ...(calendar?.theme === 'puzzle' || calendar?.theme === 'mosaic' ? getPuzzleDayStyle(day.day_number, calendar?.duration_days ?? 1) : {}),
-    }
-
-    if (!isFilled) {
-      if (isEditorPreview) {
-        return {
-          ...commonDoorStyle,
-          border: 'none',
-          opacity: 1,
-        }
-      }
-
-      return {
-        ...commonDoorStyle,
-        opacity: 0.72,
-      }
-    }
-
-    return commonDoorStyle
+    return buildPublicDoorStyle(day, calendar?.theme, calendar?.duration_days, isFilled, isEditorPreview)
   }
 
   const handleBackFromPublicCalendar = () => {
@@ -4066,9 +4468,68 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
               <div className="door-content-stack">
                 <p className="door-message">{getDoorDescriptionText(selectedDay) || selectedDay.title}</p>
 
-                <DoorGallery images={getDoorImageList(selectedDay.metadata)} />
+                {(() => {
+                  const activeHighlights = [
+                    getBooleanMetadataValue(selectedDay.metadata, 'has_video') ? 'Video' : null,
+                    getBooleanMetadataValue(selectedDay.metadata, 'has_music') ? 'Música' : null,
+                    getBooleanMetadataValue(selectedDay.metadata, 'has_voucher') ? 'Vales' : null,
+                    getBooleanMetadataValue(selectedDay.metadata, 'has_gallery') ? 'Fotos' : null,
+                    getBooleanMetadataValue(selectedDay.metadata, 'has_memory_game') ? 'Juego memoria' : null,
+                    getBooleanMetadataValue(selectedDay.metadata, 'has_media_link') ? 'Enlace media' : null,
+                  ].filter((label): label is string => Boolean(label))
 
-                {getMetadataValue(selectedDay.metadata, 'media_url') ? (
+                  return activeHighlights.length > 0 ? (
+                    <div className="door-option-grid">
+                      {activeHighlights.map((label) => (
+                        <span key={label} className="door-option-pill is-active">{label}</span>
+                      ))}
+                    </div>
+                  ) : null
+                })()}
+
+                {getBooleanMetadataValue(selectedDay.metadata, 'has_music') ? (
+                  getMetadataValue(selectedDay.metadata, 'media_url') ? (
+                    <MusicPlayerCard
+                      src={getMetadataValue(selectedDay.metadata, 'media_url')}
+                      title={getMetadataValue(selectedDay.metadata, 'song_title') || 'Canción'}
+                      artist={getMetadataValue(selectedDay.metadata, 'song_artist') || 'Enlace de música'}
+                    />
+                  ) : (
+                    (getMetadataValue(selectedDay.metadata, 'song_title') || getMetadataValue(selectedDay.metadata, 'song_artist')) ? (
+                      <div className="day-meta-block">
+                        <strong>Música</strong>
+                        <span>
+                          {[
+                            getMetadataValue(selectedDay.metadata, 'song_title'),
+                            getMetadataValue(selectedDay.metadata, 'song_artist'),
+                          ].filter(Boolean).join(' — ') || 'Música incluida'}
+                        </span>
+                      </div>
+                    ) : null
+                  )
+                ) : null}
+
+                {getBooleanMetadataValue(selectedDay.metadata, 'has_memory_game') && (
+                  getMetadataValue(selectedDay.metadata, 'game') ||
+                  getMetadataValue(selectedDay.metadata, 'game_description')
+                ) ? (
+                  <div className="day-meta-block">
+                    <strong>Juego</strong>
+                    <span>{getMetadataValue(selectedDay.metadata, 'game') || getMetadataValue(selectedDay.metadata, 'game_description')}</span>
+                  </div>
+                ) : null}
+
+                {getBooleanMetadataValue(selectedDay.metadata, 'has_gallery') && getDoorImageList(selectedDay.metadata).length > 0 ? (
+                  <DoorGallery images={getDoorImageList(selectedDay.metadata)} />
+                ) : null}
+
+                {getBooleanMetadataValue(selectedDay.metadata, 'has_video') && getMetadataValue(selectedDay.metadata, 'media_url') ? (
+                  <div className="day-video-box">
+                    <video controls src={getMetadataValue(selectedDay.metadata, 'media_url')} />
+                  </div>
+                ) : null}
+
+                {!getBooleanMetadataValue(selectedDay.metadata, 'has_video') && getBooleanMetadataValue(selectedDay.metadata, 'has_media_link') && getMetadataValue(selectedDay.metadata, 'media_url') ? (
                   <div className="day-meta-block">
                     <strong>{copy.link}</strong>
                     <a href={getMetadataValue(selectedDay.metadata, 'media_url')} target="_blank" rel="noreferrer">

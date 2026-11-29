@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
-import App, { getDoorImageList, getDoorStyleValue, resolveCalendarAccessState } from './App'
+import App, { getDoorImageList, getDoorStyleValue, hasDoorContent, resolveCalendarAccessState } from './App'
 
 describe('App routes', () => {
   it('renders the landing page', () => {
@@ -57,5 +57,31 @@ describe('App routes', () => {
     ])
 
     expect(getDoorImageList({ door_image: 'https://example.com/door-bg.png' })).toEqual([])
+  })
+
+  it('treats media and gallery metadata as valid door content so it does not disappear unexpectedly', () => {
+    expect(hasDoorContent({
+      content: '',
+      metadata: {
+        has_gallery: true,
+        door_images: ['https://example.com/gallery-1.png'],
+      },
+    })).toBe(true)
+
+    expect(hasDoorContent({
+      content: '',
+      metadata: {
+        has_music: true,
+        media_url: 'https://example.com/demo-song.mp3',
+      },
+    })).toBe(true)
+
+    expect(hasDoorContent({
+      content: '',
+      metadata: {
+        has_video: true,
+        media_url: 'https://example.com/demo-video.mp4',
+      },
+    })).toBe(true)
   })
 })

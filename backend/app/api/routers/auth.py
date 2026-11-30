@@ -25,6 +25,24 @@ router = APIRouter(prefix='/api/auth', tags=['auth'])
 settings = get_settings()
 
 
+def get_admin_session_id(request: Request) -> str | None:
+    cookie_value = request.cookies.get('admin_session')
+    if cookie_value and cookie_value.isdigit():
+        return cookie_value
+
+    header_value = request.headers.get('x-admin-session')
+    if header_value and header_value.isdigit():
+        return header_value
+
+    authorization = request.headers.get('authorization', '')
+    if authorization.lower().startswith('bearer '):
+        token = authorization.split(' ', 1)[1].strip()
+        if token.isdigit():
+            return token
+
+    return None
+
+
 def cookie_options_for_request(request: Request | None = None) -> dict[str, object]:
     origin = (request.headers.get('origin') if request is not None else '') or settings.frontend_url
     is_secure_origin = origin.startswith('https://') or settings.frontend_url.startswith('https://')
@@ -35,7 +53,7 @@ def cookie_options_for_request(request: Request | None = None) -> dict[str, obje
 
 
 @router.post('/admin/register')
-def admin_register(request: Request, payload: AdminRegisterRequest, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
+def admin_register(request: Request, payload: AdminRegisterRequest, response: Response, db: Session = Depends(get_db)) -> dict[str, object]:
     normalized_email = payload.email.strip().lower()
     if normalized_email == settings.admin_email.lower():
         raise HTTPException(
@@ -75,13 +93,13 @@ def admin_register(request: Request, payload: AdminRegisterRequest, response: Re
         path='/',
         **cookie_options_for_request(request),
     )
-    if notification_sent:
-        return {'message': 'Cuenta de administrador creada. Te hemos enviado un correo de confirmación.'}
-    return {'message': 'Cuenta de administrador creada. Revisa tu correo para confirmar que ya está activa.'}
+    response.headers['X-Admin-Session-Id'] = str(admin.id)
+    payload_message = 'Cuenta de administrador creada. Te hemos enviado un correo de confirmación.' if notification_sent else 'Cuenta de administrador creada. Revisa tu correo para confirmar que ya está activa.'
+    return {'message': payload_message, 'admin_id': admin.id}
 
 
 @router.post('/admin/login')
-def admin_login(request: Request, payload: AdminLoginRequest, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
+def admin_login(request: Request, payload: AdminLoginRequest, response: Response, db: Session = Depends(get_db)) -> dict[str, object]:
     normalized_email = payload.email.strip().lower()
     user = db.scalar(select(AdminUser).where(AdminUser.email == normalized_email))
     if user is None:
@@ -100,13 +118,14 @@ def admin_login(request: Request, payload: AdminLoginRequest, response: Response
         path='/',
         **cookie_options_for_request(request),
     )
-    return {'message': 'Autenticación exitosa'}
+    response.headers['X-Admin-Session-Id'] = str(user.id)
+    return {'message': 'Autenticación exitosa', 'admin_id': user.id}
 
 
 @router.get('/admin/me')
 def admin_me(request: Request, db: Session = Depends(get_db)) -> dict[str, str]:
-    admin_session = request.cookies.get('admin_session')
-    if admin_session is None or not admin_session.isdigit():
+    admin_session = get_admin_session_id(request)
+    if admin_session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Debe iniciar sesión como administrador')
 
     admin = db.get(AdminUser, int(admin_session))
@@ -121,8 +140,8 @@ def admin_me(request: Request, db: Session = Depends(get_db)) -> dict[str, str]:
 
 @router.post('/admin/verify-password')
 def admin_verify_password(request: Request, payload: dict[str, str], db: Session = Depends(get_db)) -> dict[str, str]:
-    admin_session = request.cookies.get('admin_session')
-    if admin_session is None or not admin_session.isdigit():
+    admin_session = get_admin_session_id(request)
+    if admin_session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Debe iniciar sesión como administrador')
 
     admin = db.get(AdminUser, int(admin_session))
@@ -138,8 +157,8 @@ def admin_verify_password(request: Request, payload: dict[str, str], db: Session
 
 @router.post('/admin/change-password')
 def admin_change_password(request: Request, payload: dict[str, str], db: Session = Depends(get_db)) -> dict[str, str]:
-    admin_session = request.cookies.get('admin_session')
-    if admin_session is None or not admin_session.isdigit():
+    admin_session = get_admin_session_id(request)
+    if admin_session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Debe iniciar sesión como administrador')
 
     admin = db.get(AdminUser, int(admin_session))
@@ -164,8 +183,8 @@ def admin_change_password(request: Request, payload: dict[str, str], db: Session
 
 @router.post('/admin/change-email')
 def admin_change_email(request: Request, payload: dict[str, str], db: Session = Depends(get_db)) -> dict[str, str]:
-    admin_session = request.cookies.get('admin_session')
-    if admin_session is None or not admin_session.isdigit():
+    admin_session = get_admin_session_id(request)
+    if admin_session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Debe iniciar sesión como administrador')
 
     admin = db.get(AdminUser, int(admin_session))
@@ -246,8 +265,8 @@ def admin_logout(request: Request, response: Response) -> dict[str, str]:
 
 @router.post('/admin/feedback')
 def admin_feedback(request: Request, payload: dict[str, str], db: Session = Depends(get_db)) -> dict[str, str]:
-    admin_session = request.cookies.get('admin_session')
-    if admin_session is None or not admin_session.isdigit():
+    admin_session = get_admin_session_id(request)
+    if admin_session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Debe iniciar sesión como administrador')
 
     admin = db.get(AdminUser, int(admin_session))
@@ -329,8 +348,8 @@ def calendar_logout(response: Response, request: Request) -> dict[str, str]:
 
 
 def ensure_admin_session(request: Request) -> None:
-    admin_session = request.cookies.get('admin_session')
-    if admin_session is None or not admin_session.isdigit():
+    admin_session = get_admin_session_id(request)
+    if admin_session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Debe iniciar sesión como administrador')
 
 

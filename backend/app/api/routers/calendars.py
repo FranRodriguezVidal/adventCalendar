@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.routers.auth import ensure_admin_session
+from app.api.routers.auth import ensure_admin_session, get_admin_session_id
 from app.core.security import hash_password
 from app.database.database import get_db
 from app.models.calendar import Calendar, CalendarDay, CalendarReminder, CalendarSetting, OpenEvent
@@ -77,8 +77,8 @@ def serialize_day(day: CalendarDay) -> dict:
 
 
 def get_current_admin_id(request: Request) -> int:
-    admin_session = request.cookies.get('admin_session')
-    if admin_session is None or not admin_session.isdigit():
+    admin_session = get_admin_session_id(request)
+    if admin_session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Debe iniciar sesión como administrador')
     return int(admin_session)
 

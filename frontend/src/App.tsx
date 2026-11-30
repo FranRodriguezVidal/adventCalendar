@@ -94,6 +94,28 @@ const MUSIC_PRESETS: Record<Exclude<MusicPresetKey, 'none' | 'custom'>, string> 
 }
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL?.trim() || 'https://adventcalendar-api.onrender.com').replace(/\/+$/, '')
+const ADMIN_SESSION_STORAGE_KEY = 'advent_admin_session_id'
+
+const getStoredAdminSession = () => {
+  if (typeof window === 'undefined') {
+    return null
+  }
+
+  return window.localStorage.getItem(ADMIN_SESSION_STORAGE_KEY)
+}
+
+const setStoredAdminSession = (value: string | number | null) => {
+  if (typeof window === 'undefined') {
+    return
+  }
+
+  if (value === null || value === undefined || value === '') {
+    window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY)
+    return
+  }
+
+  window.localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, String(value))
+}
 
 const generateAccessCode = () => {
   const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -1014,36 +1036,58 @@ const isDefaultTemplateCalendar = (calendar: Pick<CalendarSummary, 'is_demo' | '
 }
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const storedSessionId = getStoredAdminSession()
+  const headers = new Headers(options.headers ?? {})
+
+  if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  if (storedSessionId) {
+    headers.set('X-Admin-Session', storedSessionId)
+  }
+
   const response = await fetch(url, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers ?? {}),
-    },
+    headers,
     credentials: 'include',
   })
 
+  const sessionIdHeader = response.headers.get('x-admin-session-id') || response.headers.get('X-Admin-Session-Id')
+  if (sessionIdHeader) {
+    setStoredAdminSession(sessionIdHeader)
+  }
+
+  const responseText = await response.text()
+
   if (!response.ok) {
-    const errorText = await response.text()
     let message = 'Error en la solicitud'
 
-    if (errorText) {
+    if (responseText) {
       try {
-        const parsed = JSON.parse(errorText) as { detail?: string; message?: string; error?: string }
+        const parsed = JSON.parse(responseText) as { detail?: string; message?: string; error?: string }
         message = parsed.detail || parsed.message || parsed.error || message
       } catch {
-        message = errorText
+        message = responseText
       }
     }
 
     throw new Error(message)
   }
 
-  if (response.status === 204) {
+  if (response.status === 204 || !responseText) {
     return undefined as T
   }
 
-  return response.json() as Promise<T>
+  try {
+    const parsed = JSON.parse(responseText) as T & { admin_id?: string | number }
+    if (parsed && typeof parsed === 'object' && 'admin_id' in parsed && parsed.admin_id) {
+      setStoredAdminSession(parsed.admin_id)
+    }
+    return parsed
+  } catch {
+    return responseText as unknown as T
+  }
 }
 
 async function copyToClipboard(value: string) {
@@ -2239,6 +2283,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
       // No-op: the local session is cleared anyway.
     }
 
+    setStoredAdminSession(null)
     setIsLoggedIn(false)
     setHasCheckedSession(true)
     setProfileMenuOpen(false)

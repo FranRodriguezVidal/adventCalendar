@@ -71,6 +71,20 @@ def test_cors_allows_any_https_origin_for_cross_site_requests() -> None:
     assert 'authorization' in response.headers.get('access-control-allow-headers', '').lower()
 
 
+def test_admin_session_header_is_accepted_without_cookie() -> None:
+    email = f'admin-header-{uuid.uuid4().hex[:8]}@example.com'
+    login = client.post('/api/auth/admin/register', json={'name': 'Admin Header', 'email': email, 'password': 'secure-pass-123'})
+    assert login.status_code == 200
+    admin_id = login.json()['admin_id']
+
+    calendars = client.get('/api/calendars', headers={'X-Admin-Session': str(admin_id)})
+    assert calendars.status_code == 200
+
+    me = client.get('/api/auth/admin/me', headers={'X-Admin-Session': str(admin_id)})
+    assert me.status_code == 200
+    assert me.json()['email'] == email
+
+
 def test_calendar_access_code_redirects_to_calendar() -> None:
     client.post('/api/auth/admin/login', json={'email': 'admin@adventcalendar.local', 'password': 'admin123'})
     slug = f'calendario-codigo-{uuid.uuid4().hex[:8]}'

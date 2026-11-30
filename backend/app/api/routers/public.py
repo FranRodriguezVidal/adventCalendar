@@ -7,6 +7,7 @@ from pydantic import BaseModel, EmailStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.routers.auth import get_admin_session_id
 from app.database.database import get_db
 from app.models.calendar import Calendar, CalendarDay, CalendarReminder, OpenEvent
 
@@ -80,8 +81,8 @@ def _is_day_unlocked(calendar: Calendar, day: CalendarDay, today: datetime) -> b
 
 
 def _admin_has_preview_access(request: Request, calendar: Calendar) -> bool:
-    admin_session = request.cookies.get('admin_session')
-    if admin_session is None or not admin_session.isdigit():
+    admin_session = get_admin_session_id(request)
+    if admin_session is None:
         return False
     return calendar.admin_id is not None and calendar.admin_id == int(admin_session)
 

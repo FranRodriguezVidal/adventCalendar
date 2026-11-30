@@ -132,8 +132,9 @@ describe('App routes', () => {
     expect(getPublicCountdownTarget('2026-12-01T00:00:00', 'other-calendar')).toBe('2026-12-01T00:00:00')
   })
 
-  it('forces day 1 open from December 1st so the first door is available on launch day', () => {
-    expect(isCalendarDayUnlocked(1, '2026-12-05T00:00:00', 24, new Date('2026-12-01T12:00:00'))).toBe(true)
-    expect(isCalendarDayUnlocked(2, '2026-12-05T00:00:00', 24, new Date('2026-12-01T12:00:00'))).toBe(false)
+  it('unlocks each day at the matching midnight offset from the calendar start date', () => {
+    expect(isCalendarDayUnlocked(1, '2026-12-01T00:00:00', 24, new Date('2026-12-01T00:00:00'))).toBe(true)
+    expect(isCalendarDayUnlocked(2, '2026-12-01T00:00:00', 24, new Date('2026-12-01T23:59:59'))).toBe(false)
+    expect(isCalendarDayUnlocked(2, '2026-12-01T00:00:00', 24, new Date('2026-12-02T00:00:00'))).toBe(true)
   })
 })

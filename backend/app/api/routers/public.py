@@ -67,10 +67,6 @@ def _serialize_public_day(day: CalendarDay, unlocked: bool) -> dict:
 def _is_day_unlocked(calendar: Calendar, day: CalendarDay, today: datetime) -> bool:
     if day.is_unlocked_by_admin:
         return True
-
-    if day.day_number == 1 and today.month == 12 and today.day >= 1:
-        return True
-
     if calendar.start_date is None:
         return False
     if day.unlock_date and day.unlock_date > today:

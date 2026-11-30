@@ -183,6 +183,37 @@ export const getCalendarCountdown = (startDate?: string | null, now = new Date()
   }
 }
 
+export const getNextPublicUnlock = (
+  startDate?: string | null,
+  durationDays = 1,
+  now = new Date(),
+  dayCountOverride?: number,
+) => {
+  if (!startDate || !Number.isFinite(durationDays) || durationDays < 1) {
+    return null
+  }
+
+  const baseDate = new Date(startDate)
+  if (Number.isNaN(baseDate.getTime())) {
+    return null
+  }
+
+  const maxDays = Math.max(1, Number.isFinite(dayCountOverride) ? dayCountOverride : durationDays)
+
+  for (let dayNumber = 1; dayNumber <= maxDays; dayNumber += 1) {
+    const unlockAt = new Date(baseDate.getTime() + (dayNumber - 1) * 24 * 60 * 60 * 1000)
+    if (unlockAt.getTime() > now.getTime()) {
+      return {
+        dayNumber,
+        unlockAt,
+        countdown: getCalendarCountdown(unlockAt.toISOString(), now),
+      }
+    }
+  }
+
+  return null
+}
+
 export const isCalendarDayUnlocked = (
   dayNumber: number,
   startDate?: string | null,
@@ -192,10 +223,6 @@ export const isCalendarDayUnlocked = (
   isUnlockedByAdmin = false,
 ) => {
   if (isUnlockedByAdmin) {
-    return true
-  }
-
-  if (dayNumber === 1 && today.getMonth() === 11 && today.getDate() >= 1) {
     return true
   }
 
@@ -5062,6 +5089,12 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   const [notFound, setNotFound] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [countdown, setCountdown] = useState(() => getCalendarCountdown(getPublicCountdownTarget(calendar?.start_date, slug)))
+  const [nextUnlock, setNextUnlock] = useState(() => getNextPublicUnlock(
+    calendar?.start_date,
+    calendar?.duration_days ?? 1,
+    new Date(),
+    days.length || calendar?.duration_days || 1,
+  ))
 
   const copy = language === 'en'
     ? {
@@ -5076,6 +5109,8 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
         link: 'Link',
         viewDetail: 'View detail',
         incorrectPassword: 'Incorrect password',
+        nextDoor: 'Day',
+        door: 'unlocks in',
       }
     : {
         day: 'Día',
@@ -5089,6 +5124,8 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
         link: 'Enlace',
         viewDetail: 'Ver detalle',
         incorrectPassword: 'Contraseña incorrecta',
+        nextDoor: 'Día',
+        door: 'se desbloquea en',
       }
 
   const backgroundStyle = getCalendarBackgroundStyle(calendar?.calendar_background, calendar?.calendar_background_image)
@@ -5238,6 +5275,20 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
     return () => window.clearInterval(timer)
   }, [publicCountdownTarget])
 
+  useEffect(() => {
+    const updateNextUnlock = () => {
+      const resolvedDays = Math.max(
+        calendar?.duration_days ?? 1,
+        days.reduce((maxDay, day) => Math.max(maxDay, day.day_number), 0),
+      )
+      setNextUnlock(getNextPublicUnlock(calendar?.start_date, calendar?.duration_days ?? 1, new Date(), resolvedDays))
+    }
+
+    updateNextUnlock()
+    const timer = window.setInterval(updateNextUnlock, 1000)
+    return () => window.clearInterval(timer)
+  }, [calendar?.start_date, calendar?.duration_days, days])
+
   const shouldShowCountdown = Boolean(publicCountdownTarget)
   const isCountdownComplete = (countdown?.totalSeconds ?? 0) <= 0
 
@@ -5368,6 +5419,17 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
         <div>
           <h1>{calendar?.name || (language === 'en' ? 'Advent Calendar' : 'Calendario de Adviento')}</h1>
           {calendar?.description ? <p className="mb-0 text-muted">{calendar.description}</p> : null}
+          {nextUnlock && nextUnlock.dayNumber > 1 ? (
+            <div className="public-next-door-countdown mt-2" aria-live="polite">
+              <span className="public-next-door-label">{copy.nextDoor} {nextUnlock.dayNumber} {copy.door}</span>
+              <span className="public-next-door-timer">
+                {String(nextUnlock.countdown?.days ?? 0).padStart(2, '0')}d {' '}
+                {String(nextUnlock.countdown?.hours ?? 0).padStart(2, '0')}h {' '}
+                {String(nextUnlock.countdown?.minutes ?? 0).padStart(2, '0')}m {' '}
+                {String(nextUnlock.countdown?.seconds ?? 0).padStart(2, '0')}s
+              </span>
+            </div>
+          ) : null}
         </div>
         <button type="button" className="btn btn-outline-primary" onClick={handleBackFromPublicCalendar}>
           {location.state && (location.state as { fromEditor?: boolean }).fromEditor

@@ -4958,7 +4958,6 @@ function AdminCalendarDetailPage({ language }: { language: 'es' | 'en' }) {
                 >
                   <button type="button" className="door-slot-button" onClick={() => setSelectedDay(day)}>
                     <span className="door-slot-number">{day.day_number}</span>
-                    <span className="door-slot-label">{day.title || copy.locked}</span>
                   </button>
                 </div>
               )
@@ -4973,7 +4972,6 @@ function AdminCalendarDetailPage({ language }: { language: 'es' | 'en' }) {
                 onClick={() => setSelectedDay(day)}
               >
                 <span>{day.day_number}</span>
-                <small>{day.title || copy.locked}</small>
               </button>
             )
           })}
@@ -5406,7 +5404,6 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
                 >
                   <button type="button" className="door-slot-button" onClick={() => isFilled && setSelectedDay(day)}>
                     <span className="door-slot-number">{day.day_number}</span>
-                    <span className="door-slot-label">{isFilled ? day.title : copy.locked}</span>
                   </button>
                 </div>
               )
@@ -5423,7 +5420,6 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
                 onClick={() => (isEditorPreview || (isPublicDayUnlocked(day) && hasPublicDoorContent(day))) && setSelectedDay(day)}
               >
                 <span>{day.day_number}</span>
-                <small>{isDoorVisibleInPreview ? day.title : copy.locked}</small>
               </button>
             )
           })}

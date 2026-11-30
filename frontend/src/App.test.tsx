@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
-import App, { FORCE_PUBLIC_COUNTDOWN_TARGET, getCalendarCountdown, getDoorImageList, getDoorStyleValue, getPublicCountdownTarget, hasDoorContent, mergeGalleryImages, resolveCalendarAccessState } from './App'
+import App, { getCalendarCountdown, getDoorImageList, getDoorStyleValue, getPublicCountdownTarget, hasDoorContent, mergeGalleryImages, resolveCalendarAccessState } from './App'
 
 describe('App routes', () => {
   it('renders the landing page', () => {
@@ -124,9 +124,9 @@ describe('App routes', () => {
     })
   })
 
-  it('forces the public demo countdown to finish on 30 November at 23:59, but skips it in preview mode', () => {
-    expect(getPublicCountdownTarget('2026-12-01T00:00:00', 'demo-ejemplo-publica')).toBe(FORCE_PUBLIC_COUNTDOWN_TARGET)
-    expect(getPublicCountdownTarget(null, 'demo-ejemplo-publica')).toBe(FORCE_PUBLIC_COUNTDOWN_TARGET)
+  it('uses the real calendar start date for the public countdown and skips it in preview mode', () => {
+    expect(getPublicCountdownTarget('2026-12-01T00:00:00', 'demo-ejemplo-publica')).toBe('2026-12-01T00:00:00')
+    expect(getPublicCountdownTarget(null, 'demo-ejemplo-publica')).toBeNull()
     expect(getPublicCountdownTarget('2026-12-01T00:00:00', 'demo-ejemplo-publica', true)).toBeNull()
     expect(getPublicCountdownTarget(null, 'demo-ejemplo-publica', true)).toBeNull()
     expect(getPublicCountdownTarget('2026-12-01T00:00:00', 'other-calendar')).toBe('2026-12-01T00:00:00')

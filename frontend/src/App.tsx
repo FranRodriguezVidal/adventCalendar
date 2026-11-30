@@ -153,18 +153,12 @@ export const resolveCalendarAccessState = (calendarPassword?: string | null, _is
   }
 }
 
-export const FORCE_PUBLIC_COUNTDOWN_TARGET = '2026-11-30T23:59:00'
-
-export const getPublicCountdownTarget = (startDate?: string | null, slug?: string | null, isPreview = false) => {
+export const getPublicCountdownTarget = (startDate?: string | null, _slug?: string | null, isPreview = false) => {
   if (isPreview) {
     return null
   }
 
-  if (slug === 'demo-ejemplo-publica') {
-    return FORCE_PUBLIC_COUNTDOWN_TARGET
-  }
-
-  return startDate ?? FORCE_PUBLIC_COUNTDOWN_TARGET
+  return startDate ?? null
 }
 
 export const getCalendarCountdown = (startDate?: string | null, now = new Date()) => {

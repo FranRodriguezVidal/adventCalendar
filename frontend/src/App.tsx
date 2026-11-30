@@ -93,7 +93,7 @@ const MUSIC_PRESETS: Record<Exclude<MusicPresetKey, 'none' | 'custom'>, string> 
   lofi: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3',
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL?.trim() || 'https://adventcalendar-api.onrender.com'
+const API_BASE = (import.meta.env.VITE_API_BASE_URL?.trim() || 'https://adventcalendar-api.onrender.com').replace(/\/+$/, '')
 
 const generateAccessCode = () => {
   const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'

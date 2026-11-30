@@ -68,6 +68,10 @@ def ensure_admin_user_schema_compatibility() -> None:
                 connection.exec_driver_sql("ALTER TABLE admin_users ADD COLUMN name VARCHAR(120) DEFAULT 'ANONIMX' NOT NULL")
             if 'created_at' not in columns:
                 connection.exec_driver_sql("ALTER TABLE admin_users ADD COLUMN created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL")
+            if 'password_reset_token_hash' not in columns:
+                connection.exec_driver_sql("ALTER TABLE admin_users ADD COLUMN password_reset_token_hash VARCHAR(255) NULL")
+            if 'password_reset_expires_at' not in columns:
+                connection.exec_driver_sql("ALTER TABLE admin_users ADD COLUMN password_reset_expires_at DATETIME NULL")
         return
 
     with engine.begin() as connection:
@@ -80,6 +84,10 @@ def ensure_admin_user_schema_compatibility() -> None:
             connection.execute(text("ALTER TABLE admin_users ADD COLUMN name VARCHAR(120) DEFAULT 'ANONIMX' NOT NULL"))
         if 'created_at' not in existing_columns:
             connection.execute(text("ALTER TABLE admin_users ADD COLUMN created_at TIMESTAMP DEFAULT NOW() NOT NULL"))
+        if 'password_reset_token_hash' not in existing_columns:
+            connection.execute(text("ALTER TABLE admin_users ADD COLUMN password_reset_token_hash VARCHAR(255) NULL"))
+        if 'password_reset_expires_at' not in existing_columns:
+            connection.execute(text("ALTER TABLE admin_users ADD COLUMN password_reset_expires_at TIMESTAMP NULL"))
 
 
 def create_tables() -> None:

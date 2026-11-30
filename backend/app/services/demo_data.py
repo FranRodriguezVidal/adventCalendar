@@ -13,6 +13,11 @@ from app.models.calendar import AdminUser, Calendar, CalendarDay
 settings = get_settings()
 
 
+def get_demo_start_date(reference: datetime | None = None) -> datetime:
+    now = reference or datetime.utcnow()
+    return datetime(now.year, 12, 1, 0, 0, 0)
+
+
 def ensure_known_admins(db: Session) -> None:
     known_admins = {
         settings.admin_email.lower(): settings.admin_password,
@@ -33,14 +38,17 @@ def ensure_known_admins(db: Session) -> None:
                 admin = db.scalar(select(AdminUser).where(AdminUser.email == normalized_email))
                 if admin is None:
                     continue
+            continue
 
-        if admin.password_hash != hash_password(password):
+        # Preserve any custom password already chosen by the admin.
+        if not admin.password_hash:
             admin.password_hash = hash_password(password)
             db.commit()
 
 
 def build_demo_calendars() -> list[dict]:
     today = datetime.utcnow()
+    demo_start = get_demo_start_date(today)
     return [
         {
             'name': 'demo-ejemplo',
@@ -50,8 +58,8 @@ def build_demo_calendars() -> list[dict]:
             'theme': 'winter',
             'palette': {'primary': '#3f51b5', 'secondary': '#dfe8ff', 'accent': '#f5bf4f', 'background': '#f9fbff'},
             'duration_days': 7,
-            'start_date': today - timedelta(days=1),
-            'end_date': today + timedelta(days=10),
+            'start_date': demo_start,
+            'end_date': demo_start + timedelta(days=10),
             'is_published': True,
             'is_demo': True,
             'days': [
@@ -72,8 +80,8 @@ def build_demo_calendars() -> list[dict]:
             'theme': 'winter',
             'palette': {'primary': '#3f51b5', 'secondary': '#dfe8ff', 'accent': '#f5bf4f', 'background': '#f9fbff'},
             'duration_days': 7,
-            'start_date': today - timedelta(days=1),
-            'end_date': today + timedelta(days=10),
+            'start_date': demo_start,
+            'end_date': demo_start + timedelta(days=10),
             'is_published': True,
             'is_demo': True,
             'days': [
@@ -94,8 +102,8 @@ def build_demo_calendars() -> list[dict]:
             'theme': 'romantic',
             'palette': {'primary': '#7c1d2d', 'secondary': '#f4d9d9', 'accent': '#d4af37', 'background': '#fffaf7'},
             'duration_days': 31,
-            'start_date': today - timedelta(days=5),
-            'end_date': today + timedelta(days=30),
+            'start_date': get_demo_start_date(today),
+            'end_date': get_demo_start_date(today) + timedelta(days=30),
             'is_published': True,
             'is_demo': True,
             'days': [
@@ -140,8 +148,8 @@ def build_demo_calendars() -> list[dict]:
             'theme': 'friendship',
             'palette': {'primary': '#8166c8', 'secondary': '#dfe5ff', 'accent': '#98b7ff', 'background': '#f7f4ff'},
             'duration_days': 24,
-            'start_date': today - timedelta(days=4),
-            'end_date': today + timedelta(days=20),
+            'start_date': get_demo_start_date(today),
+            'end_date': get_demo_start_date(today) + timedelta(days=20),
             'is_published': True,
             'is_demo': True,
             'days': [
@@ -159,8 +167,8 @@ def build_demo_calendars() -> list[dict]:
             'theme': 'gaming',
             'palette': {'primary': '#1b9c5a', 'secondary': '#ff8f3d', 'accent': '#111111', 'background': '#f4f9f2'},
             'duration_days': 25,
-            'start_date': today - timedelta(days=3),
-            'end_date': today + timedelta(days=22),
+            'start_date': get_demo_start_date(today),
+            'end_date': get_demo_start_date(today) + timedelta(days=22),
             'is_published': True,
             'is_demo': True,
             'days': [
@@ -176,8 +184,8 @@ def build_demo_calendars() -> list[dict]:
             'theme': 'gentle',
             'palette': {'primary': '#e5d7b6', 'secondary': '#8aa982', 'accent': '#cda64a', 'background': '#f9f5ee'},
             'duration_days': 31,
-            'start_date': today - timedelta(days=2),
-            'end_date': today + timedelta(days=28),
+            'start_date': get_demo_start_date(today),
+            'end_date': get_demo_start_date(today) + timedelta(days=28),
             'is_published': True,
             'is_demo': True,
             'days': [
@@ -207,8 +215,8 @@ def create_default_demo_calendar_for_admin(db: Session, admin: AdminUser) -> Cal
         default_calendar.is_published = False
         default_calendar.is_demo = True
         default_calendar.duration_days = 7
-        default_calendar.start_date = datetime.utcnow() - timedelta(days=1)
-        default_calendar.end_date = datetime.utcnow() + timedelta(days=7)
+        default_calendar.start_date = get_demo_start_date(datetime.utcnow())
+        default_calendar.end_date = get_demo_start_date(datetime.utcnow()) + timedelta(days=7)
         default_calendar.password_hash = hash_password('demo123')
 
         default_days = [
@@ -256,8 +264,8 @@ def create_default_demo_calendar_for_admin(db: Session, admin: AdminUser) -> Cal
         theme='romantic',
         palette={'primary': '#a4253a', 'secondary': '#f8d7d7', 'accent': '#d4af37', 'background': '#fffaf5'},
         duration_days=7,
-        start_date=datetime.utcnow() - timedelta(days=1),
-        end_date=datetime.utcnow() + timedelta(days=7),
+        start_date=get_demo_start_date(datetime.utcnow()),
+        end_date=get_demo_start_date(datetime.utcnow()) + timedelta(days=7),
         is_published=False,
         is_demo=True,
     )
@@ -299,6 +307,8 @@ def ensure_canonical_public_demo(db: Session) -> None:
         calendar.name = 'demo-ejemplo'
         calendar.is_published = True
         calendar.is_demo = True
+        calendar.start_date = get_demo_start_date(datetime.utcnow())
+        calendar.end_date = calendar.start_date + timedelta(days=10)
         calendar.password_hash = hash_password('demo123')
         db.commit()
         return
@@ -309,6 +319,8 @@ def ensure_canonical_public_demo(db: Session) -> None:
         legacy.slug = canonical_slug
         legacy.is_published = True
         legacy.is_demo = True
+        legacy.start_date = get_demo_start_date(datetime.utcnow())
+        legacy.end_date = legacy.start_date + timedelta(days=10)
         legacy.password_hash = hash_password('demo123')
         db.commit()
         return
@@ -322,8 +334,8 @@ def ensure_canonical_public_demo(db: Session) -> None:
         theme='winter',
         palette={'primary': '#3f51b5', 'secondary': '#dfe8ff', 'accent': '#f5bf4f', 'background': '#f9fbff'},
         duration_days=7,
-        start_date=datetime.utcnow() - timedelta(days=1),
-        end_date=datetime.utcnow() + timedelta(days=10),
+        start_date=get_demo_start_date(datetime.utcnow()),
+        end_date=get_demo_start_date(datetime.utcnow()) + timedelta(days=10),
         is_published=True,
         is_demo=True,
     )

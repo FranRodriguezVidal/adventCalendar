@@ -22,6 +22,16 @@ class CalendarPasswordRequest(BaseModel):
     password: str = Field(..., min_length=4)
 
 
+class AdminPasswordResetRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+
+
+class AdminPasswordSetRequest(BaseModel):
+    token: str = Field(..., min_length=10)
+    new_password: str = Field(..., min_length=6)
+    confirm_password: str = Field(..., min_length=6)
+
+
 class CalendarReminderRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=255)
 

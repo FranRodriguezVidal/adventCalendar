@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
-import App, { getDoorImageList, getDoorStyleValue, hasDoorContent, resolveCalendarAccessState } from './App'
+import App, { FORCE_PUBLIC_COUNTDOWN_TARGET, getCalendarCountdown, getDoorImageList, getDoorStyleValue, getPublicCountdownTarget, hasDoorContent, mergeGalleryImages, resolveCalendarAccessState } from './App'
 
 describe('App routes', () => {
   it('renders the landing page', () => {
@@ -11,7 +11,7 @@ describe('App routes', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText(/Diseña calendarios de Adviento/i)).toBeInTheDocument()
+    expect(screen.getByText(/Haz que tu calendario de Adviento/i)).toBeInTheDocument()
   })
 
   it('renders the admin page', async () => {
@@ -83,5 +83,52 @@ describe('App routes', () => {
         media_url: 'https://example.com/demo-video.mp4',
       },
     })).toBe(true)
+
+    expect(hasDoorContent({
+      content: '',
+      metadata: {
+        has_memory_game: true,
+        memory_game_images: ['https://example.com/game-1.png', 'https://example.com/game-2.png', 'https://example.com/game-3.png', 'https://example.com/game-4.png', 'https://example.com/game-5.png', 'https://example.com/game-6.png'],
+      },
+    })).toBe(true)
+  })
+
+  it('caps memory-game uploads at six images and keeps the first six images', () => {
+    expect(mergeGalleryImages(
+      ['a', 'b', 'c', 'd', 'e'],
+      ['f', 'g', 'h'],
+      6,
+    )).toEqual({
+      images: ['a', 'b', 'c', 'd', 'e', 'f'],
+      exceeded: true,
+    })
+  })
+
+  it('calculates a public calendar countdown until the opening date', () => {
+    const now = new Date('2025-11-30T10:00:00Z')
+
+    expect(getCalendarCountdown('2025-12-01T00:00:00Z', now)).toEqual({
+      totalSeconds: 50400,
+      days: 0,
+      hours: 14,
+      minutes: 0,
+      seconds: 0,
+    })
+
+    expect(getCalendarCountdown('2025-11-30T09:00:00Z', now)).toEqual({
+      totalSeconds: 0,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+    })
+  })
+
+  it('forces the public demo countdown to finish on 30 November at 23:59, but skips it in preview mode', () => {
+    expect(getPublicCountdownTarget('2026-12-01T00:00:00', 'demo-ejemplo-publica')).toBe(FORCE_PUBLIC_COUNTDOWN_TARGET)
+    expect(getPublicCountdownTarget(null, 'demo-ejemplo-publica')).toBe(FORCE_PUBLIC_COUNTDOWN_TARGET)
+    expect(getPublicCountdownTarget('2026-12-01T00:00:00', 'demo-ejemplo-publica', true)).toBeNull()
+    expect(getPublicCountdownTarget(null, 'demo-ejemplo-publica', true)).toBeNull()
+    expect(getPublicCountdownTarget('2026-12-01T00:00:00', 'other-calendar')).toBe('2026-12-01T00:00:00')
   })
 })

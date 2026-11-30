@@ -66,20 +66,17 @@ def _serialize_public_day(day: CalendarDay, unlocked: bool) -> dict:
 def _is_day_unlocked(calendar: Calendar, day: CalendarDay, today: datetime) -> bool:
     if day.is_unlocked_by_admin:
         return True
+    if calendar.start_date is None:
+        return False
     if day.unlock_date and day.unlock_date > today:
         return False
-    if calendar.start_date is None:
-        base_date = today.date()
-    else:
-        base_date = calendar.start_date.date()
 
     if day.day_number < 1 or day.day_number > calendar.duration_days:
         return False
 
-    difference = (today.date() - base_date).days + 1
-    if difference < day.day_number:
-        return False
-    return True
+    base_date = calendar.start_date
+    unlock_at = base_date + timedelta(days=(day.day_number - 1))
+    return today >= unlock_at
 
 
 def _admin_has_preview_access(request: Request, calendar: Calendar) -> bool:

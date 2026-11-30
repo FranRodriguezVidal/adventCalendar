@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { AlertTriangle, CalendarDays, CalendarHeart, Eye, EyeOff, Info, Link2, Lock, Mail, MessageSquareText, Pencil, Send, ShieldCheck, Sparkles } from 'lucide-react'
 
@@ -107,6 +107,78 @@ export const resolveCalendarAccessState = (calendarPassword?: string | null, _is
     password,
     isPublicWithoutCode: Boolean(_isPublicWithoutCode),
   }
+}
+
+export const FORCE_PUBLIC_COUNTDOWN_TARGET = '2026-11-30T23:59:00'
+
+export const getPublicCountdownTarget = (startDate?: string | null, slug?: string | null, isPreview = false) => {
+  if (isPreview) {
+    return null
+  }
+
+  if (slug === 'demo-ejemplo-publica') {
+    return FORCE_PUBLIC_COUNTDOWN_TARGET
+  }
+
+  return startDate ?? FORCE_PUBLIC_COUNTDOWN_TARGET
+}
+
+export const getCalendarCountdown = (startDate?: string | null, now = new Date()) => {
+  if (!startDate) {
+    return null
+  }
+
+  const targetDate = new Date(startDate)
+  if (Number.isNaN(targetDate.getTime())) {
+    return null
+  }
+
+  const diffMs = Math.max(0, targetDate.getTime() - now.getTime())
+  const totalSeconds = Math.floor(diffMs / 1000)
+
+  return {
+    totalSeconds,
+    days: Math.floor(totalSeconds / 86400),
+    hours: Math.floor((totalSeconds % 86400) / 3600),
+    minutes: Math.floor((totalSeconds % 3600) / 60),
+    seconds: totalSeconds % 60,
+  }
+}
+
+export const isCalendarDayUnlocked = (
+  dayNumber: number,
+  startDate?: string | null,
+  durationDays = 1,
+  today = new Date(),
+  unlockDate?: string | null,
+  isUnlockedByAdmin = false,
+) => {
+  if (isUnlockedByAdmin) {
+    return true
+  }
+
+  if (!startDate) {
+    return false
+  }
+
+  if (unlockDate) {
+    const unlockAt = new Date(unlockDate)
+    if (!Number.isNaN(unlockAt.getTime()) && unlockAt > today) {
+      return false
+    }
+  }
+
+  if (dayNumber < 1 || dayNumber > durationDays) {
+    return false
+  }
+
+  const baseDate = new Date(startDate)
+  if (Number.isNaN(baseDate.getTime())) {
+    return false
+  }
+
+  const unlockAt = new Date(baseDate.getTime() + (dayNumber - 1) * 24 * 60 * 60 * 1000)
+  return today.getTime() >= unlockAt.getTime()
 }
 
 const isPuzzleLikeCalendarTheme = (theme?: string | null) => {
@@ -455,6 +527,7 @@ const buildDayMetadata = (draft: {
   media_link_title: string
   media_link_description: string
   media_link_limit: number | null
+  voucher_style?: 'gold' | 'silver' | 'bronze' | 'mono'
   mood: string
   has_video?: boolean
   has_music?: boolean
@@ -466,8 +539,12 @@ const buildDayMetadata = (draft: {
   door_style?: string
   door_image?: string
   door_images?: string[]
+gallery_images?: string[]
+memory_game_images?: string[]
 }) => {
   const messageText = ((draft.content || draft.message || '') as string).trim()
+const galleryImages = (draft.gallery_images ?? draft.door_images ?? []).map((image) => image.trim()).filter(Boolean).slice(0, 5)
+const memoryGameImages = (draft.memory_game_images ?? draft.door_images ?? []).map((image) => image.trim()).filter(Boolean).slice(0, 6)
 
   return {
     message: messageText,
@@ -486,6 +563,7 @@ const buildDayMetadata = (draft: {
       : Number.isFinite(draft.media_link_limit)
         ? Math.max(0, Number(draft.media_link_limit))
         : null,
+    voucher_style: (draft as { voucher_style?: 'gold' | 'silver' | 'bronze' | 'mono' }).voucher_style ?? 'gold',
     mood: draft.mood.trim(),
     has_video: Boolean(draft.has_video),
     has_music: Boolean(draft.has_music),
@@ -496,7 +574,9 @@ const buildDayMetadata = (draft: {
     has_media_link: Boolean(draft.has_media_link),
     door_style: (draft.door_style ?? 'red').trim() || 'red',
     door_image: draft.door_image?.trim() ?? '',
-    door_images: (draft.door_images ?? []).map((image) => image.trim()).filter(Boolean).slice(0, 5),
+  door_images: galleryImages,
+  gallery_images: galleryImages,
+  memory_game_images: memoryGameImages,
   }
 }
 
@@ -637,13 +717,13 @@ function MusicPlayerCard({ src, title, artist }: { src: string; title?: string; 
   )
 }
 
-const parseDoorImages = (value: unknown): string[] => {
+const parseDoorImages = (value: unknown, maxItems = 5): string[] => {
   if (Array.isArray(value)) {
     return value
       .filter((item): item is string => typeof item === 'string')
       .map((item) => item.trim())
       .filter(Boolean)
-      .slice(0, 5)
+      .slice(0, maxItems)
   }
 
   if (typeof value === 'string') {
@@ -653,7 +733,7 @@ const parseDoorImages = (value: unknown): string[] => {
     if (trimmedValue.startsWith('[') || trimmedValue.startsWith('{')) {
       try {
         const parsed = JSON.parse(trimmedValue) as unknown
-        return parseDoorImages(parsed)
+        return parseDoorImages(parsed, maxItems)
       } catch {
         return [trimmedValue]
       }
@@ -663,7 +743,7 @@ const parseDoorImages = (value: unknown): string[] => {
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean)
-      .slice(0, 5)
+      .slice(0, maxItems)
   }
 
   return []
@@ -715,18 +795,44 @@ const renderVoucherBlock = (metadata: Record<string, unknown> | undefined, fallb
   const voucherTitle = getMetadataValue(metadata, 'media_link_title')
   const voucherDescription = getMetadataValue(metadata, 'media_link_description')
   const voucherLimit = getNumberMetadataValue(metadata, 'media_link_limit')
+  const voucherStyle = (getMetadataValue(metadata, 'voucher_style') || 'gold') as 'gold' | 'silver' | 'bronze' | 'mono'
   const hasContent = Boolean(voucherTitle || voucherDescription || voucherLimit !== null)
 
   if (!hasContent) {
     return null
   }
 
+  const priceLabel = voucherLimit === null ? 'Ilimitado' : `${voucherLimit} €`
+  const codeSeed = (voucherTitle || fallbackTitle || 'vale').replace(/[^a-zA-Z0-9]/g, '').slice(0, 5).toUpperCase() || 'VALE'
+  const voucherCode = `${codeSeed}-${String(voucherLimit === null ? 99 : voucherLimit).padStart(2, '0')}`
+
   return (
-    <div className="day-meta-block">
-      <strong>Vales</strong>
-      <span>{voucherTitle || fallbackTitle}</span>
-      {voucherDescription ? <span>{voucherDescription}</span> : null}
-      <span>{voucherLimit === null ? 'Ilimitado' : ` Hasta ${voucherLimit}`}</span>
+    <div className={`voucher-ticket voucher-ticket--${voucherStyle}`}>
+      <div className="voucher-ticket__top">
+        <span className="voucher-ticket__badge">Vale</span>
+        <span className="voucher-ticket__currency">{voucherLimit === null ? '∞' : '€'}</span>
+      </div>
+
+      <div className="voucher-ticket__body">
+        <h4>{voucherTitle || fallbackTitle}</h4>
+        {voucherDescription ? <p>{voucherDescription}</p> : null}
+
+        <div className="voucher-ticket__meta">
+          <div>
+            <span className="voucher-ticket__label">Código</span>
+            <strong className="voucher-ticket__code">{voucherCode}</strong>
+          </div>
+          <div>
+            <span className="voucher-ticket__label">Válido</span>
+            <strong className="voucher-ticket__validity">Hasta fin de temporada</strong>
+          </div>
+        </div>
+
+        <div className="voucher-ticket__price-row">
+          <span>Precio</span>
+          <strong>{priceLabel}</strong>
+        </div>
+      </div>
     </div>
   )
 }
@@ -754,7 +860,8 @@ export const hasDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'> | Pi
   if (getBooleanMetadataValue(day.metadata, 'has_memory_game')) {
     const game = getMetadataValue(day.metadata, 'game')
     const gameDescription = getMetadataValue(day.metadata, 'game_description')
-    if (game || gameDescription) return true
+    const gameImages = getMemoryGameImages(day.metadata)
+    if (game || gameDescription || gameImages.length >= 6) return true
   }
 
   if (getBooleanMetadataValue(day.metadata, 'has_voucher')) {
@@ -768,7 +875,6 @@ export const hasDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'> | Pi
 
   return false
 }
-
 const buildPublicDoorStyle = (day: Pick<PublicDay, 'metadata' | 'day_number'>, calendarTheme?: string | null, durationDays?: number, isFilled = true, isEditorPreview = false) => {
   const dayDoorStyle = getDoorStyleValue(
     getMetadataValue(day.metadata, 'door_style'),
@@ -798,17 +904,23 @@ const buildPublicDoorStyle = (day: Pick<PublicDay, 'metadata' | 'day_number'>, c
   return commonDoorStyle
 }
 
-export const mergeGalleryImages = (currentImages: string[], newImages: string[]) => {
+export const mergeGalleryImages = (currentImages: string[], newImages: string[], maxImages = 5) => {
   const combined = [...currentImages, ...newImages].filter((image) => Boolean(image.trim()))
-  const exceeded = combined.length > 5
+  const exceeded = combined.length > maxImages
   return {
-    images: combined.slice(0, 5),
+    images: combined.slice(0, maxImages),
     exceeded,
   }
 }
 
 export const getDoorImageList = (metadata: Record<string, unknown> | undefined): string[] => {
-  return parseDoorImages(metadata?.door_images)
+  return parseDoorImages(metadata?.gallery_images ?? metadata?.door_images, 5)
+}
+
+export const getMemoryGameImages = (metadata: Record<string, unknown> | undefined): string[] => {
+  const memoryGameImages = parseDoorImages(metadata?.memory_game_images, 6)
+  if (memoryGameImages.length > 0) return memoryGameImages
+  return parseDoorImages(metadata?.door_images, 6).slice(0, 6)
 }
 
 export const getDoorStyleValue = (doorStyle?: string | null, doorImage?: string | null) => {
@@ -996,6 +1108,135 @@ function DoorGallery({ images }: { images: string[] }) {
   )
 }
 
+function MemoryGame({ images }: { images: string[] }) {
+  const [cards, setCards] = useState<Array<{ id: string; image: string; matched: boolean; flipped: boolean }>>([])
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [moves, setMoves] = useState(0)
+  const [won, setWon] = useState(false)
+
+  useEffect(() => {
+    if (images.length < 2) {
+      setCards([])
+      setSelectedIds([])
+      setMoves(0)
+      setWon(false)
+      return
+    }
+
+    const shuffled = [...images, ...images]
+      .map((image, index) => ({
+        id: `${image}-${index}`,
+        image,
+        matched: false,
+        flipped: false,
+      }))
+      .sort(() => Math.random() - 0.5)
+
+    setCards(shuffled)
+    setSelectedIds([])
+    setMoves(0)
+    setWon(false)
+  }, [images])
+
+  useEffect(() => {
+    if (cards.length > 0 && cards.every((card) => card.matched)) {
+      setWon(true)
+    }
+  }, [cards])
+
+  const handleCardClick = (cardId: string) => {
+    if (selectedIds.includes(cardId) || selectedIds.length >= 2) {
+      return
+    }
+
+    const targetCard = cards.find((card) => card.id === cardId)
+    if (!targetCard || targetCard.matched || targetCard.flipped) {
+      return
+    }
+
+    const nextSelection = [...selectedIds, cardId]
+    setSelectedIds(nextSelection)
+    setCards((current) => current.map((card) => card.id === cardId ? { ...card, flipped: true } : card))
+
+    if (nextSelection.length < 2) {
+      return
+    }
+
+    const [firstId, secondId] = nextSelection
+    const firstCard = cards.find((card) => card.id === firstId)
+    const secondCard = cards.find((card) => card.id === secondId)
+
+    if (!firstCard || !secondCard) {
+      setSelectedIds([])
+      return
+    }
+
+    setMoves((current) => current + 1)
+
+    if (firstCard.image === secondCard.image) {
+      window.setTimeout(() => {
+        setCards((current) => current.map((card) => (card.id === firstId || card.id === secondId) ? { ...card, matched: true, flipped: true } : card))
+        setSelectedIds([])
+      }, 320)
+      return
+    }
+
+    window.setTimeout(() => {
+      setCards((current) => current.map((card) => (card.id === firstId || card.id === secondId) ? { ...card, flipped: false } : card))
+      setSelectedIds([])
+    }, 700)
+  }
+
+  if (images.length === 0) {
+    return null
+  }
+
+  return (
+    <div className="memory-game">
+      <div className="memory-game__header">
+        <div>
+          <strong>Juego de memoria</strong>
+          <span>{won ? '¡Lo has completado!' : `${moves} movimientos`}</span>
+        </div>
+        {won ? (
+          <button type="button" className="memory-game__reset" onClick={() => {
+            const shuffled = [...images, ...images]
+              .map((image, index) => ({
+                id: `${image}-${index}`,
+                image,
+                matched: false,
+                flipped: false,
+              }))
+              .sort(() => Math.random() - 0.5)
+
+            setCards(shuffled)
+            setSelectedIds([])
+            setMoves(0)
+            setWon(false)
+          }}>
+            Reiniciar
+          </button>
+        ) : null}
+      </div>
+
+      <div className="memory-game__grid">
+        {cards.map((card) => (
+          <button
+            key={card.id}
+            type="button"
+            className={`memory-card ${card.flipped || card.matched ? 'is-flipped' : ''} ${card.matched ? 'is-matched' : ''}`}
+            onClick={() => handleCardClick(card.id)}
+            aria-label={card.flipped || card.matched ? 'Carta visible' : 'Voltear carta'}
+          >
+            <span className="memory-card__face memory-card__face--front">?</span>
+            <img src={card.image} alt="Carta del juego de memoria" className="memory-card__face memory-card__face--back" />
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function PasswordInput({
   value,
   onChange,
@@ -1047,8 +1288,8 @@ function RouteLoadingScreen({ language = 'es' }: { language?: 'es' | 'en' }) {
 function HomePage({ language, setLanguage }: { language: 'es' | 'en'; setLanguage: (value: 'es' | 'en') => void }) {
   const copy = language === 'en'
     ? {
-        title: 'Design Advent calendars with personality.',
-        lead: 'Manage content or enter your calendar with a direct access code.',
+      title: 'Make your Advent calendar feel truly special.',
+      lead: 'Build beautiful calendars, unlock doors day by day, share them privately, and keep every detail flexible with a premium look at no cost.',
         actions: { panel: 'Dashboard', myCalendar: 'My calendar' },
         features: {
           customized: 'Custom calendars',
@@ -1056,10 +1297,27 @@ function HomePage({ language, setLanguage }: { language: 'es' | 'en'; setLanguag
           design: 'Emotional design',
         },
         translate: 'ES',
+        badge: 'Free and unlimited',
+        highlight: 'Gold, blue and warm details',
+      previewTitle: 'Ready to personalize',
+      previewSubtitle: 'Images, text, music and access',
+      previewBadge: 'Preview + publish + private access',
+        faqTitle: 'Frequently asked questions',
+      faqSubtitle: 'Everything you need to know before creating yours.',
+        contactTitle: 'Contact',
+      contactSubtitle: 'Need help or want to report something?',
+        legalTitle: 'Data, cookies and privacy',
+      legalSubtitle: 'Privacy, cookies and trust',
+      ctaTitle: 'Create calendars that feel premium without a paid plan.',
+      ctaList: [
+        'Create as many calendars as you need.',
+        'Add photos, text, games, memories and daily surprises.',
+        'Preview, publish and share them safely.',
+      ],
       }
     : {
-        title: 'Diseña calendarios de Adviento con personalidad.',
-        lead: 'Gestiona el contenido o entra a tu calendario con un código de acceso directo.',
+        title: 'Haz que tu calendario de Adviento se sienta especial.',
+        lead: 'Crea calendarios bonitos, desbloquea puertas día a día, compártelos de forma privada y mantén tu contenido flexible con un acabado premium sin coste.',
         actions: { panel: 'Panel', myCalendar: 'Mi calendario' },
         features: {
           customized: 'Calendarios personalizados',
@@ -1067,13 +1325,75 @@ function HomePage({ language, setLanguage }: { language: 'es' | 'en'; setLanguag
           design: 'Diseño emocional',
         },
         translate: 'EN',
+        badge: 'Gratis e ilimitado',
+        highlight: 'Dorado, azul y detalles cálidos',
+      previewTitle: 'Listo para personalizar',
+      previewSubtitle: 'Imágenes, texto, música y acceso',
+      previewBadge: 'Vista previa + publicación + acceso privado',
+        faqTitle: 'Preguntas frecuentes',
+      faqSubtitle: 'Todo lo que necesitas saber antes de crear el tuyo.',
+        contactTitle: 'Contacto',
+      contactSubtitle: '¿Necesitas ayuda o quieres reportar algo?',
+        legalTitle: 'Datos, cookies y privacidad',
+      legalSubtitle: 'Privacidad, cookies y confianza',
+      ctaTitle: 'Crear calendarios que se sientan premium sin necesidad de pagar.',
+      ctaList: [
+        'Crear tantos calendarios como necesites.',
+        'Añadir fotos, textos, juegos, recuerdos y sorpresas diarias.',
+        'Publicar, previsualizar y compartirlos con seguridad.',
+      ],
       }
+  const faqItems = language === 'en'
+    ? [
+        {
+          question: 'Is it really free and unlimited?',
+          answer: 'Yes. The tool is designed to stay free and accessible for educational use. You can create as many calendars as you need, add images, text, music, access codes and daily content, and keep using the platform without forcing paid plans to unlock the core experience.',
+        },
+        {
+          question: 'Why does the web sometimes feel slow?',
+          answer: 'Because we are running on low-cost infrastructure and shared resources to keep the project free. That means the site may be a little slower during busy moments, but the goal is to make it accessible without turning basic use into a paid feature.',
+        },
+        {
+          question: 'Can I preview it before publishing?',
+          answer: 'Yes. The editor preview lets you check the calendar before publishing. The public version remains locked until the configured release date and access rules are met, so the experience feels realistic and content only unlocks when it should.',
+        },
+        {
+          question: 'What data do we collect?',
+          answer: 'We collect only what is necessary for the product to work: your email to create an account, contact support, send reminders and recover access; session cookies to keep the login and language settings working; and basic technical information to detect errors and keep the service stable. We do not sell user data or use it for advertising.',
+        },
+        {
+          question: 'Do you use cookies?',
+          answer: 'Yes, only strictly necessary cookies for session persistence, language preferences and the normal functioning of the app. This allows login, the admin dashboard and preview to work correctly. They are not used to profile users or sell data.',
+        },
+      ]
+    : [
+        {
+          question: '¿Es realmente gratis e ilimitado?',
+          answer: 'Sí. La herramienta está pensada para ser gratuita y abierta para uso educativo. Puedes crear muchos calendarios, añadir imágenes, texto, música, códigos de acceso y contenido diario. Mantenemos infraestructura de bajo coste para sostenerlo, por eso a veces la web puede ir más lenta, pero sigue siendo accesible y gratuita mientras el servicio funcione.',
+        },
+        {
+          question: '¿Por qué la web va lenta a veces?',
+          answer: 'Porque estamos usando servicios económicos y recursos compartidos para mantener el proyecto gratuito. Eso puede hacer que la plataforma responda más despacio en momentos de carga, pero la idea es seguir ofreciendo calendarios sin tener que poner precios ni cuotas para usar la web.',
+        },
+        {
+          question: '¿Puedo ver la vista previa antes de publicar?',
+          answer: 'Sí. La vista previa del editor te permite comprobar el calendario antes de publicarlo. La versión pública se mantiene bloqueada hasta que llega la fecha de apertura y se cumplen las condiciones de acceso, para que la experiencia sea más realista y los días se desbloqueen en el momento correcto.',
+        },
+        {
+          question: '¿Qué datos recopilamos?',
+          answer: 'Recopilamos los datos necesarios para que el producto funcione: correo electrónico para crear la cuenta, contactar con soporte, enviar recordatorios y recuperar acceso; cookies de sesión para mantener el login y las preferencias del idioma; e información técnica básica para detectar errores o mantener el servicio estable. No vendemos los datos de usuario ni los usamos para publicidad.',
+        },
+        {
+          question: '¿Usáis cookies?',
+          answer: 'Sí, solo cookies estrictamente necesarias para mantener la sesión, recordar el idioma y que la aplicación funcione bien. Esto permite que el login, el panel de administración y la vista previa funcionen correctamente. No se usan para perfilar a los usuarios ni vender información.',
+        },
+      ]
 
   return (
-    <div className="app-shell">
+    <div className="app-shell home-shell">
       <header className="hero-banner">
         <div className="hero-content">
-          <p className="eyebrow">Advent Calendar</p>
+          <div className="hero-badge">{copy.badge}</div>
           <h1>{copy.title}</h1>
           <p className="lead">{copy.lead}</p>
           <div className="d-flex gap-3 flex-wrap hero-actions-wrap">
@@ -1084,11 +1404,20 @@ function HomePage({ language, setLanguage }: { language: 'es' | 'en'; setLanguag
             <Link to="/calendar/access" className="btn btn-primary btn-lg">{copy.actions.myCalendar}</Link>
           </div>
         </div>
+
         <motion.div className="hero-card" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-          <div className="mini-calendar">
+          <div className="mini-calendar" aria-label="Preview calendar preview">
             {[1, 2, 3, 4, 5, 6, 7, 8].map((day) => (
-              <span key={day} className={day <= 5 ? 'day active' : 'day'}>{day}</span>
+              <span key={day} className={day === 2 ? 'day active' : 'day'}>{day}</span>
             ))}
+          </div>
+          <div className="hero-card-footer">
+            <strong>{copy.previewTitle}</strong>
+            <span>{copy.previewSubtitle}</span>
+            <div className="hero-card-tags">
+              <span className="mini-badge gold">{copy.highlight}</span>
+              <span className="mini-badge blue">{copy.previewBadge}</span>
+            </div>
           </div>
         </motion.div>
       </header>
@@ -1114,6 +1443,74 @@ function HomePage({ language, setLanguage }: { language: 'es' | 'en'; setLanguag
           <p>{language === 'en'
             ? 'Modern interface for more human, memorable Christmas experiences.'
             : 'Interfaz moderna para experiencias navideñas más humanas y memorables.'}</p>
+        </div>
+      </section>
+
+      <section className="feature-cta-panel glass-card">
+        <div>
+          <p className="eyebrow">{language === 'en' ? 'What you can do' : 'Qué puedes hacer'}</p>
+          <h2>{copy.ctaTitle}</h2>
+        </div>
+        <ul>
+          {copy.ctaList.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="faq-panel glass-card">
+        <div className="section-header">
+          <p className="eyebrow">{copy.faqTitle}</p>
+          <h2>{copy.faqSubtitle}</h2>
+        </div>
+        <div className="faq-list">
+          {faqItems.map((item) => (
+            <details key={item.question} className="faq-item" open={item.question.includes('¿Es realmente gratis') || item.question.includes('Is it really free') ? true : undefined}>
+              <summary>{item.question}</summary>
+              <p>{item.answer}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      <section className="legal-panel glass-card">
+        <div className="section-header compact-header">
+          <p className="eyebrow">{copy.legalTitle}</p>
+          <h2>{copy.legalSubtitle}</h2>
+        </div>
+
+        <div className="legal-copy">
+          <p>
+            {language === 'en'
+              ? 'This project is educational and free. To keep the service working properly, we may process the email address you provide when creating an account or calendar so we can identify you, protect access, send reminders, recover your password and contact you if there is a problem.'
+              : 'El proyecto es educativo y gratuito. Para que el servicio funcione correctamente, podemos procesar el correo que indicas al crear una cuenta o calendario para identificarte, proteger el acceso, enviar recordatorios, recuperar la contraseña y contactar contigo si hay algún problema.'}
+          </p>
+          <p>
+            {language === 'en'
+              ? 'We also use essential cookies to keep the session active, remember the language and maintain a stable experience. These cookies are not used for advertising, detailed profiling or selling your data.'
+              : 'También usamos cookies esenciales para mantener la sesión activa, recordar el idioma y ofrecer una experiencia estable. Estas cookies no se usan para publicidad, perfilado detallado ni venta de tus datos.'}
+          </p>
+          <p>
+            {language === 'en'
+              ? 'If you send suggestions or bug reports anonymously from the app, we use that information only to improve the service. If you create an account, we may also use your email to answer support questions or keep you informed about important updates.'
+              : 'Si envías sugerencias o reportes de error de forma anónima desde la app, usamos esa información solo para mejorar el servicio. Si creas una cuenta, también podemos usar tu correo para responder dudas de soporte o avisarte de cambios importantes.'}
+          </p>
+          <p>
+            {language === 'en'
+              ? 'This project is designed to be accessible and educational, not a commercial platform with premium plans. We prioritize free access, simplicity and a smooth user experience, even when the infrastructure runs on affordable services.'
+              : 'Este proyecto está pensado para ser accesible y educativo; no es una plataforma comercial con planes premium. Priorizamos el acceso gratuito, la simplicidad y una buena experiencia de usuario, incluso cuando la infraestructura se apoya en servicios de bajo coste.'}
+          </p>
+        </div>
+      </section>
+
+      <section className="contact-panel glass-card">
+        <div className="section-header compact-header">
+          <p className="eyebrow">{copy.contactTitle}</p>
+          <h2>{copy.contactSubtitle}</h2>
+        </div>
+        <div className="contact-row">
+          <a href="mailto:codefrv@gmail.com">codefrv@gmail.com</a>
+          <span>{language === 'en' ? 'Support, contact or bug reports' : 'Soporte, contacto o errores'}</span>
         </div>
       </section>
     </div>
@@ -1663,7 +2060,9 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
   }, [calendarCarouselIndex, calendarPage, calendars, totalCalendarPages])
   const [editingDayId, setEditingDayId] = useState<number | null>(null)
   const [calendarEditorId, setCalendarEditorId] = useState<number | null>(null)
+  const [isRestoringEditor, setIsRestoringEditor] = useState(false)
   const [isSavingDayDraft, setIsSavingDayDraft] = useState(false)
+  const [isCalendarPanelLoading, setIsCalendarPanelLoading] = useState(false)
   const [isEditingCalendarTitle, setIsEditingCalendarTitle] = useState(false)
   const [isDoorEditorPanelOpen, setIsDoorEditorPanelOpen] = useState(true)
   const [isDoorEditorModalOpen, setIsDoorEditorModalOpen] = useState(false)
@@ -1714,6 +2113,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     media_link_title: '',
     media_link_description: '',
     media_link_limit: null as number | null,
+    voucher_style: 'gold' as 'gold' | 'silver' | 'bronze' | 'mono',
     mood: 'feliz',
     has_video: false,
     has_music: false,
@@ -1725,6 +2125,8 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     door_style: 'red' as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold',
     door_image: '',
     door_images: [] as string[],
+    gallery_images: [] as string[],
+    memory_game_images: [] as string[],
     content_type: 'message',
     is_unlocked_by_admin: false,
     unlock_date: '',
@@ -1746,6 +2148,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     media_link_title: '',
     media_link_description: '',
     media_link_limit: null as number | null,
+    voucher_style: 'gold' as 'gold' | 'silver' | 'bronze' | 'mono',
     mood: 'feliz',
     has_video: false,
     has_music: false,
@@ -1757,6 +2160,8 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     door_style: 'red' as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold',
     door_image: '',
     door_images: [] as string[],
+    gallery_images: [] as string[],
+    memory_game_images: [] as string[],
     content_type: 'message',
     is_unlocked_by_admin: false,
     unlock_date: '',
@@ -1773,17 +2178,23 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
   }
 
   const loadCalendarDetails = async (calendarId: number) => {
-    const results = await Promise.all([
-      request<CalendarSummary>(`${API_BASE}/api/calendars/${calendarId}`),
-      request<CalendarDay[]>(`${API_BASE}/api/calendars/${calendarId}/days`),
-      request<{ total_days: number; opened_count: number; published: boolean; demo: boolean }>(`${API_BASE}/api/calendars/${calendarId}/stats`),
-      request<CalendarReminder[]>(`${API_BASE}/api/calendars/${calendarId}/reminders`),
-    ])
-    const days = results[1] as CalendarDay[]
-    const reminders = results[3] as CalendarReminder[]
-    setSelectedCalendarId(calendarId)
-    setCalendarDays(days)
-    setReminderEmails(reminders)
+    setIsCalendarPanelLoading(true)
+
+    try {
+      const results = await Promise.all([
+        request<CalendarSummary>(`${API_BASE}/api/calendars/${calendarId}`),
+        request<CalendarDay[]>(`${API_BASE}/api/calendars/${calendarId}/days`),
+        request<{ total_days: number; opened_count: number; published: boolean; demo: boolean }>(`${API_BASE}/api/calendars/${calendarId}/stats`),
+        request<CalendarReminder[]>(`${API_BASE}/api/calendars/${calendarId}/reminders`),
+      ])
+      const days = results[1] as CalendarDay[]
+      const reminders = results[3] as CalendarReminder[]
+      setSelectedCalendarId(calendarId)
+      setCalendarDays(days)
+      setReminderEmails(reminders)
+    } finally {
+      setIsCalendarPanelLoading(false)
+    }
   }
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
@@ -1802,6 +2213,22 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     } catch (err) {
       setInfoMessage('')
       setError(err instanceof Error ? err.message : 'No se pudo iniciar sesión')
+    }
+  }
+
+  const handlePasswordResetRequest = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    try {
+      const normalizedEmail = email.trim().toLowerCase()
+      await request<{ message: string }>(`${API_BASE}/api/auth/admin/request-password-reset`, {
+        method: 'POST',
+        body: JSON.stringify({ email: normalizedEmail }),
+      })
+      setError('')
+      setInfoMessage('Si existe una cuenta con ese correo, recibirás un enlace para recuperar tu contraseña.')
+    } catch (err) {
+      setInfoMessage('')
+      setError(err instanceof Error ? err.message : 'No se pudo solicitar la recuperación')
     }
   }
 
@@ -1880,6 +2307,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     const { password } = resolveCalendarAccessState(calendar.password, calendar.is_public_without_code)
     setCalendarEditorId(calendar.id)
     setEditorSaveState('saved')
+    setIsRestoringEditor(false)
     setCalendarEditorDraft({
       name: calendar.name,
       slug: calendar.slug,
@@ -1908,6 +2336,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
   const closeCalendarEditor = () => {
     setCalendarEditorId(null)
     setCalendarEditorDraft(null)
+    setIsRestoringEditor(false)
     setEditorSaveState('saved')
     setIsEditingCalendarTitle(false)
   }
@@ -2024,12 +2453,19 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
 
   useEffect(() => {
     const routeState = location.state as { returnToEditor?: boolean; calendarId?: number; returnToRoute?: string } | null
-    if (!routeState?.returnToEditor || !routeState.calendarId) {
+    const targetCalendarId = routeState?.calendarId
+    const shouldRestoreEditor = Boolean(routeState?.returnToEditor && targetCalendarId)
+
+    if (!shouldRestoreEditor) {
+      setIsRestoringEditor(false)
       return
     }
 
-    const targetCalendar = calendars.find((calendar) => calendar.id === routeState.calendarId)
+    setIsRestoringEditor(true)
+
+    const targetCalendar = calendars.find((calendar) => calendar.id === targetCalendarId)
     if (!targetCalendar) {
+      setIsRestoringEditor(false)
       return
     }
 
@@ -2413,7 +2849,12 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
       return
     }
 
-    if (dayDraft.door_images.length > 5) {
+    if (dayDraft.has_memory_game && dayDraft.memory_game_images.length !== 6) {
+      setError('El juego de memoria necesita exactamente 6 fotos.')
+      return
+    }
+
+    if (dayDraft.has_gallery && dayDraft.gallery_images.length > 5) {
       setError('Solo puedes seleccionar hasta 5 fotos para el mensaje.')
       return
     }
@@ -2421,11 +2862,20 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
     setIsSavingDayDraft(true)
 
     try {
+      const galleryImages = dayDraft.gallery_images.slice(0, 5)
+      const memoryGameImages = dayDraft.memory_game_images.slice(0, 6)
       const payload = {
         ...dayDraft,
         unlock_date: dayDraft.unlock_date || null,
-        door_images: dayDraft.door_images.slice(0, 5),
-        metadata: buildDayMetadata(dayDraft),
+        gallery_images: galleryImages,
+        memory_game_images: memoryGameImages,
+        door_images: galleryImages,
+        metadata: buildDayMetadata({
+          ...dayDraft,
+          gallery_images: galleryImages,
+          memory_game_images: memoryGameImages,
+          door_images: galleryImages,
+        }),
       }
 
       if (editingDayId !== null) {
@@ -2468,6 +2918,7 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
       media_link_title: getMetadataValue(day.metadata, 'media_link_title'),
       media_link_description: getMetadataValue(day.metadata, 'media_link_description'),
       media_link_limit: getNumberMetadataValue(day.metadata, 'media_link_limit'),
+      voucher_style: (getMetadataValue(day.metadata, 'voucher_style') || 'gold') as 'gold' | 'silver' | 'bronze' | 'mono',
       mood: getMetadataValue(day.metadata, 'mood'),
       has_video: getBooleanMetadataValue(day.metadata, 'has_video'),
       has_music: getBooleanMetadataValue(day.metadata, 'has_music'),
@@ -2479,6 +2930,8 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
       door_style: (getMetadataValue(day.metadata, 'door_style') || 'red') as 'navidad' | 'flores' | 'minimal' | 'azul_mate' | 'verde_mate' | 'rojo_mate' | 'custom' | 'white' | 'red' | 'lazo' | 'ribbon' | 'gold',
       door_image: getMetadataValue(day.metadata, 'door_image') || '',
       door_images: getDoorImageList(day.metadata),
+      gallery_images: getDoorImageList(day.metadata),
+      memory_game_images: getMemoryGameImages(day.metadata),
       content_type: day.content_type,
       is_unlocked_by_admin: day.is_unlocked_by_admin,
       unlock_date: day.unlock_date ? new Date(day.unlock_date).toISOString().slice(0, 10) : '',
@@ -2665,27 +3118,46 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                   </button>
                 </div>
 
-                <form onSubmit={adminAuthMode === 'login' ? handleLogin : handleAdminRegister} className="admin-form">
-                  {adminAuthMode === 'register' ? (
+                {adminAuthMode === 'login' ? (
+                  <form onSubmit={handleLogin} className="admin-form">
+                    <label>
+                      {language === 'en' ? adminCopy.email : 'Email'}
+                      <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+                    </label>
+                    <label>
+                      {language === 'en' ? adminCopy.password : 'Contraseña'}
+                      <PasswordInput value={password} onChange={(event) => setPassword(event.target.value)} language={language} />
+                    </label>
+                    {infoMessage ? <div className="alert alert-success">{infoMessage}</div> : null}
+                    {error ? <div className="alert alert-danger">{error}</div> : null}
+                    <button type="submit" className="btn btn-primary w-100">
+                      {language === 'en' ? adminCopy.login : 'Entrar'}
+                    </button>
+                    <button type="button" className="btn btn-link btn-sm mt-2 px-0" onClick={handlePasswordResetRequest}>
+                      {language === 'en' ? 'Forgot password?' : '¿Has olvidado la contraseña?'}
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleAdminRegister} className="admin-form">
                     <label>
                       {language === 'en' ? adminCopy.name : 'Nombre'}
                       <input type="text" value={adminName} onChange={(event) => setAdminName(event.target.value)} placeholder={language === 'en' ? 'Your name' : 'Tu nombre'} />
                     </label>
-                  ) : null}
-                  <label>
-                    {language === 'en' ? adminCopy.email : 'Email'}
-                    <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-                  </label>
-                  <label>
-                    {language === 'en' ? adminCopy.password : 'Contraseña'}
-                    <PasswordInput value={password} onChange={(event) => setPassword(event.target.value)} language={language} />
-                  </label>
-                  {infoMessage ? <div className="alert alert-success">{infoMessage}</div> : null}
-                  {error ? <div className="alert alert-danger">{error}</div> : null}
-                  <button type="submit" className="btn btn-primary w-100">
-                    {adminAuthMode === 'login' ? (language === 'en' ? adminCopy.login : 'Entrar') : (language === 'en' ? adminCopy.register : 'Crear cuenta')}
-                  </button>
-                </form>
+                    <label>
+                      {language === 'en' ? adminCopy.email : 'Email'}
+                      <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+                    </label>
+                    <label>
+                      {language === 'en' ? adminCopy.password : 'Contraseña'}
+                      <PasswordInput value={password} onChange={(event) => setPassword(event.target.value)} language={language} />
+                    </label>
+                    {infoMessage ? <div className="alert alert-success">{infoMessage}</div> : null}
+                    {error ? <div className="alert alert-danger">{error}</div> : null}
+                    <button type="submit" className="btn btn-primary w-100">
+                      {language === 'en' ? adminCopy.register : 'Crear cuenta'}
+                    </button>
+                  </form>
+                )}
 
                 <div className="login-footer">
                   <Link to="/" className="btn btn-outline-primary w-100">{language === 'en' ? 'Back home' : 'Volver al inicio'}</Link>
@@ -2696,6 +3168,18 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
         </div>
       </div>
     )
+  }
+
+  const routeState = location.state as {
+    fromEditor?: boolean;
+    calendarId?: number;
+    returnToEditor?: boolean;
+    returnToRoute?: string;
+  } | null
+  const isEditorRestoreLoading = Boolean(routeState?.returnToEditor && routeState.calendarId && (isRestoringEditor || !calendarEditorDraft || calendarEditorId === null))
+
+  if (isEditorRestoreLoading) {
+    return <RouteLoadingScreen language={language} />
   }
 
   return (
@@ -3107,7 +3591,11 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                     calendarEditorDraft?.calendar_background_image,
                   )}
                 >
-                  
+                  {isCalendarPanelLoading ? (
+                    <div className="day-editor-panel-overlay" aria-live="polite" aria-busy="true">
+                      <div className="loading-spinner day-editor-panel-spinner" />
+                    </div>
+                  ) : null}
 
                   <div
                     ref={customLayoutBoardRef}
@@ -3709,6 +4197,28 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                   />
 
                   <div className="calendar-style-label">
+                    <span>Estilo del vale</span>
+                  </div>
+
+                  <div className="door-option-grid compact-grid">
+                    {([
+                      { value: 'gold', label: 'Oro' },
+                      { value: 'silver', label: 'Plata' },
+                      { value: 'bronze', label: 'Bronce' },
+                      { value: 'mono', label: 'Blanco/Negro' },
+                    ] as const).map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        className={`door-option-pill ${dayDraft.voucher_style === option.value ? 'is-active' : ''}`}
+                        onClick={() => setDayDraft((current) => ({ ...current, voucher_style: option.value }))}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="calendar-style-label">
                     <span>Cantidad</span>
                   </div>
 
@@ -3758,11 +4268,6 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                     />
                   ) : null}
 
-                  {renderVoucherBlock({
-                    media_link_title: dayDraft.media_link_title,
-                    media_link_description: dayDraft.media_link_description,
-                    media_link_limit: dayDraft.media_link_limit,
-                  }, 'Vale')}
                 </div>
               ) : null}
 
@@ -3876,18 +4381,19 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                         }
 
                         setDayDraft((current) => {
-                          const { images: merged, exceeded } = mergeGalleryImages(current.door_images, cleanedImages)
+                          const { images: merged, exceeded } = mergeGalleryImages(current.gallery_images, cleanedImages, 5)
 
                           if (exceeded) {
-                            setError('Has superado el máximo de 5 fotos. Elimina alguna antes de añadir más.')
+                            setError('Has superado el máximo de 5 fotos para el mensaje. Elimina alguna antes de añadir más.')
                             event.target.value = ''
                             return current
                           }
 
-                          setError('')
                           event.target.value = ''
+                          setError('')
                           return {
                             ...current,
+                            gallery_images: merged,
                             door_images: merged,
                           }
                         })
@@ -3895,9 +4401,9 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                     }}
                   />
 
-                  {dayDraft.door_images.length > 0 ? (
+                  {dayDraft.gallery_images.length > 0 ? (
                     <div className="door-gallery-preview">
-                      {dayDraft.door_images.map((image, index) => (
+                      {dayDraft.gallery_images.map((image, index) => (
                         <div key={`${image}-${index}`} className="door-gallery-item">
                           <img src={image} alt={`Imagen del mensaje ${index + 1}`} />
                           <button
@@ -3905,10 +4411,95 @@ function AdminPage({ language, setLanguage }: { language: 'es' | 'en'; setLangua
                             className="door-gallery-remove"
                             aria-label={`Eliminar imagen del mensaje ${index + 1}`}
                             onClick={() => {
-                              const nextImages = dayDraft.door_images.filter((_, itemIndex) => itemIndex !== index)
+                              const nextImages = dayDraft.gallery_images.filter((_, itemIndex) => itemIndex !== index)
                               setDayDraft((current) => ({
                                 ...current,
+                                gallery_images: nextImages,
                                 door_images: nextImages,
+                              }))
+                            }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {dayDraft.has_memory_game ? (
+                <div className="calendar-style-section">
+                  <label className="calendar-style-label" htmlFor="day-memory-game-image-input">
+                    <span>Fotos del juego memoria</span>
+                    <span className="form-help-text">(Necesitas exactamente 6 fotos)</span>
+                  </label>
+                  <input
+                    id="day-memory-game-image-input"
+                    type="file"
+                    accept="image/*"
+                    className="calendar-style-input"
+                    multiple
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files ?? [])
+                      if (files.length === 0) return
+
+                      const readerPromises = files.map((file) => new Promise<string>((resolve) => {
+                        const reader = new FileReader()
+                        reader.onload = () => {
+                          const nextValue = typeof reader.result === 'string' ? reader.result : ''
+                          resolve(nextValue)
+                        }
+                        reader.onerror = () => resolve('')
+                        reader.readAsDataURL(file)
+                      }))
+
+                      void Promise.all(readerPromises).then((nextImages) => {
+                        const cleanedImages = nextImages.filter(Boolean)
+                        if (cleanedImages.length === 0) {
+                          event.target.value = ''
+                          return
+                        }
+
+                        setDayDraft((current) => {
+                          const { images: merged, exceeded } = mergeGalleryImages(current.memory_game_images, cleanedImages, 6)
+
+                          if (exceeded) {
+                            setError('Has superado el máximo de 6 fotos para el juego memoria. Elimina alguna antes de añadir más.')
+                            event.target.value = ''
+                            return current
+                          }
+
+                          if (merged.length !== 6) {
+                            setError('El juego de memoria requiere exactamente 6 fotos para activarse.')
+                          } else {
+                            setError('')
+                          }
+
+                          event.target.value = ''
+                          return {
+                            ...current,
+                            memory_game_images: merged,
+                          }
+                        })
+                      })
+                    }}
+                  />
+
+                  {dayDraft.memory_game_images.length > 0 ? (
+                    <div className="door-gallery-preview">
+                      {dayDraft.memory_game_images.map((image, index) => (
+                        <div key={`${image}-${index}`} className="door-gallery-item">
+                          <img src={image} alt={`Imagen del juego memoria ${index + 1}`} />
+                          <button
+                            type="button"
+                            className="door-gallery-remove"
+                            aria-label={`Eliminar imagen del juego memoria ${index + 1}`}
+                            onClick={() => {
+                              const nextImages = dayDraft.memory_game_images.filter((_, itemIndex) => itemIndex !== index)
+                              setDayDraft((current) => ({
+                                ...current,
+                                memory_game_images: nextImages,
                               }))
                             }}
                           >
@@ -4337,6 +4928,10 @@ function AdminCalendarDetailPage({ language }: { language: 'es' | 'en' }) {
                   </div>
                 ) : null}
 
+                {getBooleanMetadataValue(selectedDay.metadata, 'has_memory_game') && getMemoryGameImages(selectedDay.metadata).length >= 6 ? (
+                  <MemoryGame images={getMemoryGameImages(selectedDay.metadata).slice(0, 6)} />
+                ) : null}
+
                 {getBooleanMetadataValue(selectedDay.metadata, 'has_gallery') && getDoorImageList(selectedDay.metadata).length > 0 ? (
                   <DoorGallery images={getDoorImageList(selectedDay.metadata)} />
                 ) : null}
@@ -4375,6 +4970,7 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   const [locked, setLocked] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
+  const [countdown, setCountdown] = useState(() => getCalendarCountdown(getPublicCountdownTarget(calendar?.start_date, slug)))
 
   const copy = language === 'en'
     ? {
@@ -4426,24 +5022,14 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   const hasPublicDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'>) => hasDoorContent(day)
 
   const isPublicDayUnlocked = (day: PublicDay) => {
-    if (day.is_unlocked_by_admin) return true
-
-    const unlockDate = day.unlock_date ? new Date(day.unlock_date) : null
-    if (unlockDate && unlockDate > new Date()) {
-      return false
-    }
-
-    const baseDate = calendar?.start_date ? new Date(calendar.start_date) : new Date()
-    if (day.day_number < 1 || day.day_number > (calendar?.duration_days ?? 1)) {
-      return false
-    }
-
-    const today = new Date()
-    const diffDays = Math.floor(
-      (Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.UTC(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate())) / 86400000,
-    ) + 1
-
-    return diffDays >= day.day_number
+    return isCalendarDayUnlocked(
+      day.day_number,
+      calendar?.start_date,
+      calendar?.duration_days ?? 1,
+      new Date(),
+      day.unlock_date,
+      day.is_unlocked_by_admin,
+    )
   }
 
   const isPreviewDoorUnlocked = (day: PublicDay) => isEditorPreview || (isPublicDayUnlocked(day) && hasPublicDoorContent(day))
@@ -4464,22 +5050,16 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
     const editorCalendarId = routeState?.calendarId ?? (
       calendar && typeof calendar.id === 'number' ? calendar.id : null
     )
-    const defaultRoute = routeState?.fromEditor || routeState?.returnToEditor ? '/admin' : '/'
-    const targetRoute = routeState?.returnToRoute ?? defaultRoute
+    const hasEditorContext = Boolean(routeState?.fromEditor || routeState?.returnToEditor || editorCalendarId)
+    const targetRoute = routeState?.returnToRoute ?? '/admin'
 
-    if (routeState?.fromEditor || routeState?.returnToEditor) {
-      if (editorCalendarId && targetRoute === '/admin') {
-        navigate('/admin', {
-          replace: true,
-          state: {
-            returnToEditor: true,
-            calendarId: editorCalendarId,
-          },
-        })
+    if (hasEditorContext) {
+      if (window.history.length > 1 && routeState?.fromEditor) {
+        navigate(-1)
         return
       }
 
-      if (editorCalendarId && targetRoute !== '/admin') {
+      if (editorCalendarId && targetRoute !== '/') {
         navigate(targetRoute, {
           replace: true,
           state: {
@@ -4490,18 +5070,17 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
         return
       }
 
-      navigate('/admin', { replace: true })
+      navigate('/admin', {
+        replace: true,
+        state: editorCalendarId
+          ? { returnToEditor: true, calendarId: editorCalendarId }
+          : undefined,
+      })
       return
     }
 
-    if (editorCalendarId) {
-      navigate(targetRoute, {
-        replace: true,
-        state: {
-          returnToEditor: true,
-          calendarId: editorCalendarId,
-        },
-      })
+    if (window.history.length > 1) {
+      navigate(-1)
       return
     }
 
@@ -4550,6 +5129,26 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   useEffect(() => {
     void fetchCalendar()
   }, [slug])
+
+  const publicCountdownTarget = getPublicCountdownTarget(calendar?.start_date, slug, isEditorPreview)
+
+  useEffect(() => {
+    if (!publicCountdownTarget) {
+      setCountdown(null)
+      return
+    }
+
+    const updateCountdown = () => {
+      setCountdown(getCalendarCountdown(publicCountdownTarget))
+    }
+
+    updateCountdown()
+    const timer = window.setInterval(updateCountdown, 1000)
+    return () => window.clearInterval(timer)
+  }, [publicCountdownTarget])
+
+  const shouldShowCountdown = Boolean(publicCountdownTarget)
+  const isCountdownComplete = (countdown?.totalSeconds ?? 0) <= 0
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -4613,6 +5212,67 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   return (
     <div className="calendar-public-shell">
       {musicSrc ? <audio autoPlay loop src={musicSrc} /> : null}
+
+      {shouldShowCountdown && publicCountdownTarget ? (
+        <div className="calendar-create-modal-backdrop">
+          <div className="calendar-create-modal countdown-modal" aria-live="polite">
+            <p className="eyebrow">{language === 'en' ? 'Opening soon' : 'Se abre pronto'}</p>
+            <h3>
+              {isCountdownComplete
+                ? (language === 'en' ? 'This calendar is already open' : 'Este calendario ya está abierto')
+                : (language === 'en'
+                  ? 'This calendar opens on '
+                  : 'Este calendario se abre el ')}
+              {!isCountdownComplete ? (
+                <>
+                  {new Date(publicCountdownTarget).toLocaleDateString(language === 'en' ? 'en-US' : 'es-ES', {
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric',
+                  })}
+                  {' '}
+                  {language === 'en' ? 'at' : 'a las'}
+                  {' '}
+                  {new Date(publicCountdownTarget).toLocaleTimeString(language === 'en' ? 'en-US' : 'es-ES', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false,
+                  })}
+                </>
+              ) : null}
+            </h3>
+            <p className="countdown-subtitle">
+              {isCountdownComplete
+                ? (language === 'en'
+                  ? 'The calendar is already open and the countdown has finished.'
+                  : 'El calendario ya está abierto y la cuenta atrás ha terminado.')
+                : (language === 'en'
+                  ? 'The first day will unlock automatically at 00:00.'
+                  : 'El primer día se desbloqueará automáticamente a las 00:00.')}
+            </p>
+
+            <div className="countdown-grid">
+              <div className="countdown-box">
+                <span>{countdown?.days ?? 0}</span>
+                <small>{language === 'en' ? 'days' : 'días'}</small>
+              </div>
+              <div className="countdown-box">
+                <span>{countdown?.hours ?? 0}</span>
+                <small>{language === 'en' ? 'hrs' : 'hrs'}</small>
+              </div>
+              <div className="countdown-box">
+                <span>{countdown?.minutes ?? 0}</span>
+                <small>{language === 'en' ? 'min' : 'min'}</small>
+              </div>
+              <div className="countdown-box">
+                <span>{countdown?.seconds ?? 0}</span>
+                <small>{language === 'en' ? 'sec' : 'seg'}</small>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3 calendar-public-header">
         <div>
           <h1>{calendar?.name || (language === 'en' ? 'Advent Calendar' : 'Calendario de Adviento')}</h1>
@@ -4739,6 +5399,10 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
                   </div>
                 ) : null}
 
+                {getBooleanMetadataValue(selectedDay.metadata, 'has_memory_game') && getMemoryGameImages(selectedDay.metadata).length >= 6 ? (
+                  <MemoryGame images={getMemoryGameImages(selectedDay.metadata).slice(0, 6)} />
+                ) : null}
+
                 {getBooleanMetadataValue(selectedDay.metadata, 'has_gallery') && getDoorImageList(selectedDay.metadata).length > 0 ? (
                   <DoorGallery images={getDoorImageList(selectedDay.metadata)} />
                 ) : null}
@@ -4752,6 +5416,10 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
                 {!getBooleanMetadataValue(selectedDay.metadata, 'has_video') && getBooleanMetadataValue(selectedDay.metadata, 'has_media_link') ? (
                   renderMediaLinkBlock(selectedDay.metadata, copy.link)
                 ) : null}
+
+                {!getBooleanMetadataValue(selectedDay.metadata, 'has_video') && getBooleanMetadataValue(selectedDay.metadata, 'has_voucher') ? (
+                  renderVoucherBlock(selectedDay.metadata, 'Vale')
+                ) : null}
               </div>
             </div>
           </div>
@@ -4761,14 +5429,81 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   )
 }
 
+function AdminResetPasswordPage({ language }: { language: 'es' | 'en' }) {
+  const [searchParams] = useSearchParams()
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [error, setError] = useState('')
+  const [infoMessage, setInfoMessage] = useState('')
+  const token = searchParams.get('token') || ''
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setError('')
+    setInfoMessage('')
+
+    try {
+      await request<{ message: string }>(`${API_BASE}/api/auth/admin/reset-password`, {
+        method: 'POST',
+        body: JSON.stringify({ token, new_password: newPassword, confirm_password: confirmPassword }),
+      })
+      setInfoMessage(language === 'en' ? 'Your password has been reset successfully.' : 'Tu contraseña se ha restablecido correctamente.')
+      setNewPassword('')
+      setConfirmPassword('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : (language === 'en' ? 'Unable to reset the password.' : 'No se pudo restablecer la contraseña.'))
+    }
+  }
+
+  return (
+    <div className="auth-shell">
+      <div className="container">
+        <div className="row justify-content-center">
+          <div className="auth-card-panel">
+            <div className="glass-card p-4 p-md-5">
+              <p className="eyebrow">Admin</p>
+              <h1>{language === 'en' ? 'Reset password' : 'Restablecer contraseña'}</h1>
+              <p className="text-muted">
+                {language === 'en' ? 'Choose a new secure password for your admin account.' : 'Elige una nueva contraseña segura para tu cuenta de administrador.'}
+              </p>
+
+              <form onSubmit={handleSubmit} className="admin-form">
+                <label>
+                  {language === 'en' ? 'New password' : 'Nueva contraseña'}
+                  <PasswordInput value={newPassword} onChange={(event) => setNewPassword(event.target.value)} language={language} />
+                </label>
+                <label>
+                  {language === 'en' ? 'Confirm password' : 'Confirmar contraseña'}
+                  <PasswordInput value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} language={language} />
+                </label>
+
+                {infoMessage ? <div className="alert alert-success">{infoMessage}</div> : null}
+                {error ? <div className="alert alert-danger">{error}</div> : null}
+
+                <button type="submit" className="btn btn-primary w-100" disabled={!token}>
+                  {language === 'en' ? 'Save new password' : 'Guardar nueva contraseña'}
+                </button>
+              </form>
+
+              <div className="login-footer">
+                <Link to="/admin" className="btn btn-outline-primary w-100">{language === 'en' ? 'Back to admin login' : 'Volver al inicio de sesión'}</Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
-  //const location = useLocation()
   const [language, setLanguage] = useState<'es' | 'en'>('es')
 
   return (
     <Routes>
       <Route path="/" element={<HomePage language={language} setLanguage={setLanguage} />} />
       <Route path="/admin" element={<AdminPage language={language} setLanguage={setLanguage} />} />
+      <Route path="/admin/reset-password" element={<AdminResetPasswordPage language={language} />} />
       <Route path="/admin/calendario/:calendarId" element={<AdminCalendarDetailPage language={language} />} />
       <Route path="/calendar" element={<Navigate to="/calendar/access" replace />} />
       <Route path="/calendar/access" element={<CalendarAccessPage language={language} />} />

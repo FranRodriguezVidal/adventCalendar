@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.core.security import hash_password, verify_password
 from app.database.database import SessionLocal
 from app.main import app
 from app.models.calendar import AdminUser, Calendar
@@ -76,6 +77,63 @@ def test_public_calendar_is_exposed() -> None:
     response = client.get('/api/public/calendars/luchi-demo')
     assert response.status_code == 200
     assert response.json()['name'] == 'Luchi'
+
+
+def test_known_admin_password_is_not_reseeded_on_startup() -> None:
+    email = 'franrvguijo@gmail.com'
+    session = SessionLocal()
+    admin = session.scalar(select(AdminUser).where(AdminUser.email == email))
+    assert admin is not None
+
+    original_hash = admin.password_hash
+    custom_password = 'custom-password-123'
+    admin.password_hash = hash_password(custom_password)
+    session.commit()
+
+    try:
+        from app.services.demo_data import ensure_known_admins
+
+        ensure_known_admins(session)
+        session.commit()
+
+        refreshed = session.scalar(select(AdminUser).where(AdminUser.email == email))
+        assert refreshed is not None
+        assert verify_password(custom_password, refreshed.password_hash) is True
+    finally:
+        admin.password_hash = original_hash
+        session.commit()
+        session.close()
+
+
+def test_admin_password_reset_persists_new_password(monkeypatch) -> None:
+    email = f'admin-reset-{uuid.uuid4().hex[:8]}@example.com'
+    client.post('/api/auth/admin/register', json={'name': 'Reset Admin', 'email': email, 'password': 'old-pass-123'})
+    monkeypatch.setattr('app.api.routers.auth.generate_password_reset_token', lambda: 'fixed-reset-token-123')
+
+    response = client.post('/api/auth/admin/request-password-reset', json={'email': email})
+    assert response.status_code == 200
+    assert response.json()['message'].startswith('Si existe una cuenta')
+
+    admin = SessionLocal().scalar(select(AdminUser).where(AdminUser.email == email))
+    assert admin is not None
+    assert admin.password_reset_token_hash is not None
+    assert admin.password_reset_expires_at is not None
+
+    reset_response = client.post(
+        '/api/auth/admin/reset-password',
+        json={'token': 'fixed-reset-token-123', 'new_password': 'new-pass-456', 'confirm_password': 'new-pass-456'},
+    )
+    assert reset_response.status_code == 200
+    assert reset_response.json()['message'] == 'Contraseña restablecida correctamente'
+
+    refreshed = SessionLocal().scalar(select(AdminUser).where(AdminUser.email == email))
+    assert refreshed is not None
+    assert refreshed.password_reset_token_hash is None
+    assert refreshed.password_reset_expires_at is None
+
+    login_response = client.post('/api/auth/admin/login', json={'email': email, 'password': 'new-pass-456'})
+    assert login_response.status_code == 200
+    assert login_response.json()['message'] == 'Autenticación exitosa'
 
 
 def test_admin_preview_can_access_locked_day_detail() -> None:

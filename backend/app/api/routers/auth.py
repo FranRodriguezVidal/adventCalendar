@@ -5,13 +5,21 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from datetime import datetime, timedelta
+
 from app.core.config import get_settings
 from app.core.security import hash_password, verify_password
 from app.database.database import get_db
 from app.models.calendar import AdminUser, Calendar
-from app.schemas.calendar import AdminLoginRequest, AdminRegisterRequest, CalendarPasswordRequest
+from app.schemas.calendar import AdminLoginRequest, AdminPasswordResetRequest, AdminPasswordSetRequest, AdminRegisterRequest, CalendarPasswordRequest
 from app.services.demo_data import create_default_demo_calendar_for_admin
-from app.services.reminders import generate_feedback_code, send_account_created_email, send_feedback_email
+from app.services.reminders import (
+    generate_feedback_code,
+    generate_password_reset_token,
+    send_account_created_email,
+    send_feedback_email,
+    send_password_reset_email,
+)
 
 router = APIRouter(prefix='/api/auth', tags=['auth'])
 settings = get_settings()
@@ -170,6 +178,57 @@ def admin_change_email(request: Request, payload: dict[str, str], db: Session = 
     admin.email = new_email
     db.commit()
     return {'message': 'Correo actualizado'}
+
+
+@router.post('/admin/request-password-reset')
+def admin_request_password_reset(payload: AdminPasswordResetRequest, db: Session = Depends(get_db)) -> dict[str, str]:
+    normalized_email = payload.email.strip().lower()
+    user = db.scalar(select(AdminUser).where(AdminUser.email == normalized_email))
+    if user is None:
+        return {'message': 'Si existe una cuenta con ese correo, recibirás un enlace para recuperar tu contraseña.'}
+
+    token = generate_password_reset_token()
+    user.password_reset_token_hash = hash_password(token)
+    user.password_reset_expires_at = datetime.utcnow() + timedelta(hours=1)
+    db.commit()
+
+    frontend_reset_url = f"{settings.frontend_url}/admin/reset-password?token={token}"
+    send_password_reset_email(normalized_email, frontend_reset_url, user.name)
+    return {'message': 'Si existe una cuenta con ese correo, recibirás un enlace para recuperar tu contraseña.'}
+
+
+@router.post('/admin/reset-password')
+def admin_reset_password(payload: AdminPasswordSetRequest, db: Session = Depends(get_db)) -> dict[str, str]:
+    token = (payload.token or '').strip()
+    if not token:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Token de recuperación no válido')
+
+    user = db.scalar(select(AdminUser).where(AdminUser.password_reset_expires_at.isnot(None)))
+    candidate = None
+    for admin in db.scalars(select(AdminUser)).all():
+        if not admin.password_reset_token_hash or not admin.password_reset_expires_at:
+            continue
+        if admin.password_reset_expires_at < datetime.utcnow():
+            admin.password_reset_token_hash = None
+            admin.password_reset_expires_at = None
+            continue
+        if verify_password(token, admin.password_reset_token_hash):
+            candidate = admin
+            break
+
+    if candidate is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='El enlace de recuperación no es válido o ha caducado')
+
+    if payload.new_password != payload.confirm_password:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='La contraseña nueva y su confirmación no coinciden')
+    if len(payload.new_password) < 6:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='La contraseña nueva debe tener al menos 6 caracteres')
+
+    candidate.password_hash = hash_password(payload.new_password)
+    candidate.password_reset_token_hash = None
+    candidate.password_reset_expires_at = None
+    db.commit()
+    return {'message': 'Contraseña restablecida correctamente'}
 
 
 @router.post('/admin/logout')

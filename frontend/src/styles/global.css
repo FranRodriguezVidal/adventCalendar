@@ -2757,8 +2757,9 @@ h1 {
   width: min(100%, 760px);
   max-height: 100vh;
   overflow: auto;
-  align-self: flex-start;
-  transform: translateY(-9.50rem);
+  align-self: center;
+  transform: none;
+  margin: 0 auto;
 }
 
 .door-content-stack {

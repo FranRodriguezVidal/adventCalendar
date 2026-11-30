@@ -109,6 +109,35 @@ def test_calendar_access_code_redirects_to_calendar() -> None:
     assert response.json()['slug'] == slug
 
 
+def test_public_calendar_access_works_with_fallback_header() -> None:
+    login = client.post('/api/auth/admin/login', json={'email': 'admin@adventcalendar.local', 'password': 'admin123'})
+    admin_id = login.json()['admin_id']
+    slug = f'calendario-cabecera-{uuid.uuid4().hex[:8]}'
+    password = 'acceso-header-123'
+    created = client.post(
+        '/api/calendars',
+        headers={'X-Admin-Session': str(admin_id)},
+        json={
+            'name': 'Calendario cabecera',
+            'slug': slug,
+            'description': 'Prueba del acceso por cabecera',
+            'password': password,
+            'theme': 'romantic',
+            'palette': {'primary': '#111111'},
+            'duration_days': 7,
+            'is_published': True,
+        },
+    )
+    assert created.status_code == 201
+
+    response = client.get(
+        f'/api/public/calendars/{slug}/days',
+        headers={'X-Calendar-Access': slug},
+    )
+    assert response.status_code == 200
+    assert isinstance(response.json(), list)
+
+
 def test_fran_demo_admin_login_works() -> None:
     response = client.post('/api/auth/admin/login', json={'email': 'franrvguijo@gmail.com', 'password': 'fran12345'})
     assert response.status_code == 200

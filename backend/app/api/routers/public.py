@@ -107,7 +107,16 @@ def _has_calendar_access(request: Request, slug: str, calendar: Calendar) -> boo
         return True
     if _is_public_without_code(calendar):
         return True
-    return request.cookies.get(f'calendar_{slug}') == slug
+
+    cookie_value = request.cookies.get(f'calendar_{slug}')
+    if cookie_value == slug:
+        return True
+
+    header_value = request.headers.get('x-calendar-access') or request.headers.get('X-Calendar-Access')
+    if header_value and header_value.strip() == slug:
+        return True
+
+    return False
 
 
 def _can_view_day_content(request: Request, calendar: Calendar, day: CalendarDay, today: datetime) -> bool:

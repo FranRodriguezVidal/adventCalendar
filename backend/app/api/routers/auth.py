@@ -25,14 +25,22 @@ router = APIRouter(prefix='/api/auth', tags=['auth'])
 settings = get_settings()
 
 
+def get_header_session(request: Request, header_name: str) -> str | None:
+    value = request.headers.get(header_name)
+    if value and value.strip():
+        return value.strip()
+    return None
+
+
 def get_admin_session_id(request: Request) -> str | None:
     cookie_value = request.cookies.get('admin_session')
     if cookie_value and cookie_value.isdigit():
         return cookie_value
 
-    header_value = request.headers.get('x-admin-session')
-    if header_value and header_value.isdigit():
-        return header_value
+    for header_name in ('x-admin-session', 'X-Admin-Session', 'x-admin-session-id', 'X-Admin-Session-Id'):
+        header_value = get_header_session(request, header_name)
+        if header_value and header_value.isdigit():
+            return header_value
 
     authorization = request.headers.get('authorization', '')
     if authorization.lower().startswith('bearer '):
@@ -335,6 +343,7 @@ def calendar_login(slug: str, request: Request, payload: CalendarPasswordRequest
         path='/',
         **cookie_options_for_request(request),
     )
+    response.headers['X-Calendar-Access'] = slug
     return {'message': 'Acceso autorizado'}
 
 

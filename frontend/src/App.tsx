@@ -95,6 +95,7 @@ const MUSIC_PRESETS: Record<Exclude<MusicPresetKey, 'none' | 'custom'>, string> 
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL?.trim() || 'https://adventcalendar-api.onrender.com').replace(/\/+$/, '')
 const ADMIN_SESSION_STORAGE_KEY = 'advent_admin_session_id'
+const PUBLIC_CALENDAR_ACCESS_STORAGE_KEY = 'advent_public_calendar_access'
 
 const getStoredAdminSession = () => {
   if (typeof window === 'undefined') {
@@ -115,6 +116,27 @@ const setStoredAdminSession = (value: string | number | null) => {
   }
 
   window.localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, String(value))
+}
+
+const getStoredPublicCalendarAccess = () => {
+  if (typeof window === 'undefined') {
+    return null
+  }
+
+  return window.localStorage.getItem(PUBLIC_CALENDAR_ACCESS_STORAGE_KEY)
+}
+
+const setStoredPublicCalendarAccess = (value: string | null) => {
+  if (typeof window === 'undefined') {
+    return
+  }
+
+  if (!value) {
+    window.localStorage.removeItem(PUBLIC_CALENDAR_ACCESS_STORAGE_KEY)
+    return
+  }
+
+  window.localStorage.setItem(PUBLIC_CALENDAR_ACCESS_STORAGE_KEY, value)
 }
 
 const generateAccessCode = () => {
@@ -1037,6 +1059,7 @@ const isDefaultTemplateCalendar = (calendar: Pick<CalendarSummary, 'is_demo' | '
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const storedSessionId = getStoredAdminSession()
+  const storedPublicCalendarAccess = getStoredPublicCalendarAccess()
   const headers = new Headers(options.headers ?? {})
 
   if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
@@ -1045,6 +1068,12 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
 
   if (storedSessionId) {
     headers.set('X-Admin-Session', storedSessionId)
+  }
+
+  const publicCalendarMatch = url.match(/\/api\/public\/calendars\/([^/?#]+)/)
+  const publicCalendarSlug = publicCalendarMatch ? publicCalendarMatch[1] : storedPublicCalendarAccess
+  if (publicCalendarSlug) {
+    headers.set('X-Calendar-Access', publicCalendarSlug)
   }
 
   const response = await fetch(url, {
@@ -1056,6 +1085,11 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const sessionIdHeader = response.headers.get('x-admin-session-id') || response.headers.get('X-Admin-Session-Id')
   if (sessionIdHeader) {
     setStoredAdminSession(sessionIdHeader)
+  }
+
+  const calendarAccessHeader = response.headers.get('x-calendar-access') || response.headers.get('X-Calendar-Access')
+  if (calendarAccessHeader) {
+    setStoredPublicCalendarAccess(calendarAccessHeader)
   }
 
   const responseText = await response.text()
@@ -1409,6 +1443,10 @@ function HomePage({ language, setLanguage }: { language: 'es' | 'en'; setLanguag
           question: 'Do you use cookies?',
           answer: 'Yes, only strictly necessary cookies for session persistence, language preferences and the normal functioning of the app. This allows login, the admin dashboard and preview to work correctly. They are not used to profile users or sell data.',
         },
+        {
+          question: 'Why does Safari/iPhone sometimes block the app?',
+          answer: 'Because Safari can block third-party cookies when “Prevent Cross-Site Tracking” is enabled. This project runs on low-cost Cloudflare + Render infrastructure to stay free, and some mobile browsers treat those cross-site cookies as tracking. If you turn that option off, the public calendar and admin login work normally again.',
+        },
       ]
     : [
         {
@@ -1430,6 +1468,10 @@ function HomePage({ language, setLanguage }: { language: 'es' | 'en'; setLanguag
         {
           question: '¿Usáis cookies?',
           answer: 'Sí, solo cookies estrictamente necesarias para mantener la sesión, recordar el idioma y que la aplicación funcione bien. Esto permite que el login, el panel de administración y la vista previa funcionen correctamente. No se usan para perfilar a los usuarios ni vender información.',
+        },
+        {
+          question: '¿Qué tengo que desactivar en iPhone/Safari?',
+          answer: 'En iPhone, Safari puede bloquear cookies de terceros si tienes activado “Impedir seguimiento entre sitios” ("Prevent Cross-Site Tracking"). Como este proyecto usa infraestructura de bajo coste con Cloudflare + Render para mantenerse gratuito, esos navegadores pueden bloquear la sesión. Si desactivas esa opción, el login y el acceso a calendarios vuelven a funcionar normalmente.',
         },
       ]
 
@@ -1634,6 +1676,11 @@ function CalendarAccessPage({ language }: { language: 'es' | 'en' }) {
       const current = JSON.parse(window.sessionStorage.getItem(storageKey) ?? '{}') as Record<string, unknown>
       const merged = { ...current, ...next }
       window.sessionStorage.setItem(storageKey, JSON.stringify(merged))
+      if (merged.validatedSlug) {
+        window.localStorage.setItem('advent_public_calendar_access', String(merged.validatedSlug))
+      } else {
+        window.localStorage.removeItem('advent_public_calendar_access')
+      }
     } catch {
       // Ignore storage errors and keep the flow in memory only.
     }
@@ -1655,6 +1702,7 @@ function CalendarAccessPage({ language }: { language: 'es' | 'en' }) {
       setError('')
       const targetSlug = response.slug
       setValidatedSlug(targetSlug)
+      setStoredPublicCalendarAccess(targetSlug)
       persistFlowState({ accessCode, email, validatedSlug: targetSlug })
     } catch (err) {
       setError(err instanceof Error ? err.message : copy.invalidCode)
@@ -1677,6 +1725,7 @@ function CalendarAccessPage({ language }: { language: 'es' | 'en' }) {
         body: JSON.stringify({ email: cleanedEmail }),
       })
       setError('')
+      setStoredPublicCalendarAccess(validatedSlug)
       persistFlowState({ accessCode, email: cleanedEmail, validatedSlug })
       navigate(`/calendar/${validatedSlug}`, { replace: true })
     } catch (err) {
@@ -1694,6 +1743,7 @@ function CalendarAccessPage({ language }: { language: 'es' | 'en' }) {
     } catch {
       // Ignore storage errors.
     }
+    setStoredPublicCalendarAccess(null)
   }
 
   useEffect(() => {

@@ -29,6 +29,7 @@ app.add_middleware(
         'http://localhost:5176',
         'http://127.0.0.1:5176',
         'https://adventcalendar.franrvguijo.workers.dev',
+        'https://adventcalendar-dyp.pages.dev',
     ],
     allow_origin_regex=r'https?://(localhost|127\.0\.0\.1):(\d+)',
     allow_credentials=True,

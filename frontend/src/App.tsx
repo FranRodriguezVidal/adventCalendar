@@ -195,6 +195,10 @@ export const isCalendarDayUnlocked = (
     return true
   }
 
+  if (dayNumber === 1 && today.getMonth() === 11 && today.getDate() >= 1) {
+    return true
+  }
+
   if (!startDate) {
     return false
   }

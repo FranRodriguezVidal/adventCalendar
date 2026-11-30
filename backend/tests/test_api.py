@@ -138,6 +138,39 @@ def test_public_calendar_access_works_with_fallback_header() -> None:
     assert isinstance(response.json(), list)
 
 
+def test_calendar_login_exposes_access_headers_for_browser_fallback() -> None:
+    slug = f'calendario-header-fallback-{uuid.uuid4().hex[:8]}'
+    password = 'fallback-access-456'
+    admin_login = client.post('/api/auth/admin/login', json={'email': 'admin@adventcalendar.local', 'password': 'admin123'})
+    admin_id = admin_login.json()['admin_id']
+
+    created = client.post(
+        '/api/calendars',
+        headers={'X-Admin-Session': str(admin_id)},
+        json={
+            'name': 'Calendario con headers',
+            'slug': slug,
+            'description': 'Prueba del fallback de navegador',
+            'password': password,
+            'theme': 'romantic',
+            'palette': {'primary': '#111111'},
+            'duration_days': 7,
+            'is_published': True,
+        },
+    )
+    assert created.status_code == 201
+
+    response = client.post(
+        f'/api/auth/calendar/{slug}/login',
+        json={'password': password},
+        headers={'origin': 'https://adventcalendar-dyp.pages.dev'},
+    )
+    assert response.status_code == 200
+    assert response.headers.get('x-calendar-access', '').lower() == slug.lower()
+    assert 'x-calendar-access' in (response.headers.get('access-control-expose-headers') or '').lower()
+    assert 'x-admin-session-id' in (response.headers.get('access-control-expose-headers') or '').lower()
+
+
 def test_fran_demo_admin_login_works() -> None:
     response = client.post('/api/auth/admin/login', json={'email': 'franrvguijo@gmail.com', 'password': 'fran12345'})
     assert response.status_code == 200

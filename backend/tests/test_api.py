@@ -56,6 +56,21 @@ def test_https_frontend_receives_cross_site_cookies() -> None:
     assert 'secure' in set_cookie
 
 
+def test_cors_allows_any_https_origin_for_cross_site_requests() -> None:
+    response = client.options(
+        '/api/auth/admin/me',
+        headers={
+            'Origin': 'https://example.com',
+            'Access-Control-Request-Method': 'GET',
+            'Access-Control-Request-Headers': 'cookie,authorization',
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers.get('access-control-allow-origin') == 'https://example.com'
+    assert 'GET' in response.headers.get('access-control-allow-methods', '')
+    assert 'authorization' in response.headers.get('access-control-allow-headers', '').lower()
+
+
 def test_calendar_access_code_redirects_to_calendar() -> None:
     client.post('/api/auth/admin/login', json={'email': 'admin@adventcalendar.local', 'password': 'admin123'})
     slug = f'calendario-codigo-{uuid.uuid4().hex[:8]}'

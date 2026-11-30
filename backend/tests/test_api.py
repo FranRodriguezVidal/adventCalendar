@@ -43,6 +43,19 @@ def test_admin_login_and_calendar_can_be_created() -> None:
     assert created.json()['slug'] == slug
 
 
+def test_https_frontend_receives_cross_site_cookies() -> None:
+    response = client.post(
+        '/api/auth/admin/login',
+        json={'email': 'admin@adventcalendar.local', 'password': 'admin123'},
+        headers={'origin': 'https://adventcalendar.franrvguijo.workers.dev'},
+    )
+    assert response.status_code == 200
+    set_cookie = response.headers.get('set-cookie', '').lower()
+    assert 'admin_session=' in set_cookie
+    assert 'samesite=none' in set_cookie
+    assert 'secure' in set_cookie
+
+
 def test_calendar_access_code_redirects_to_calendar() -> None:
     client.post('/api/auth/admin/login', json={'email': 'admin@adventcalendar.local', 'password': 'admin123'})
     slug = f'calendario-codigo-{uuid.uuid4().hex[:8]}'

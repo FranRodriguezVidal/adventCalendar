@@ -25,8 +25,17 @@ router = APIRouter(prefix='/api/auth', tags=['auth'])
 settings = get_settings()
 
 
+def cookie_options_for_request(request: Request | None = None) -> dict[str, object]:
+    origin = (request.headers.get('origin') if request is not None else '') or settings.frontend_url
+    is_secure_origin = origin.startswith('https://') or settings.frontend_url.startswith('https://')
+    return {
+        'secure': is_secure_origin,
+        'samesite': 'none' if is_secure_origin else 'lax',
+    }
+
+
 @router.post('/admin/register')
-def admin_register(payload: AdminRegisterRequest, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
+def admin_register(request: Request, payload: AdminRegisterRequest, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
     normalized_email = payload.email.strip().lower()
     if normalized_email == settings.admin_email.lower():
         raise HTTPException(
@@ -63,9 +72,8 @@ def admin_register(payload: AdminRegisterRequest, response: Response, db: Sessio
         key='admin_session',
         value=str(admin.id),
         httponly=True,
-        samesite='lax',
-        secure=False,
         path='/',
+        **cookie_options_for_request(request),
     )
     if notification_sent:
         return {'message': 'Cuenta de administrador creada. Te hemos enviado un correo de confirmación.'}
@@ -73,7 +81,7 @@ def admin_register(payload: AdminRegisterRequest, response: Response, db: Sessio
 
 
 @router.post('/admin/login')
-def admin_login(payload: AdminLoginRequest, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
+def admin_login(request: Request, payload: AdminLoginRequest, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
     normalized_email = payload.email.strip().lower()
     user = db.scalar(select(AdminUser).where(AdminUser.email == normalized_email))
     if user is None:
@@ -89,9 +97,8 @@ def admin_login(payload: AdminLoginRequest, response: Response, db: Session = De
         key='admin_session',
         value=str(user.id),
         httponly=True,
-        samesite='lax',
-        secure=False,
         path='/',
+        **cookie_options_for_request(request),
     )
     return {'message': 'Autenticación exitosa'}
 
@@ -232,8 +239,8 @@ def admin_reset_password(payload: AdminPasswordSetRequest, db: Session = Depends
 
 
 @router.post('/admin/logout')
-def admin_logout(response: Response) -> dict[str, str]:
-    response.delete_cookie('admin_session', httponly=True, samesite='lax', path='/')
+def admin_logout(request: Request, response: Response) -> dict[str, str]:
+    response.delete_cookie('admin_session', httponly=True, path='/', **cookie_options_for_request(request))
     return {'message': 'Sesión cerrada'}
 
 
@@ -294,7 +301,7 @@ def calendar_access(payload: CalendarPasswordRequest, db: Session = Depends(get_
 
 
 @router.post('/calendar/{slug}/login')
-def calendar_login(slug: str, payload: CalendarPasswordRequest, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
+def calendar_login(slug: str, request: Request, payload: CalendarPasswordRequest, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
     calendar = db.scalar(select(Calendar).where(Calendar.slug == slug))
     if calendar is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Calendario no encontrado')
@@ -306,18 +313,18 @@ def calendar_login(slug: str, payload: CalendarPasswordRequest, response: Respon
         key=f'calendar_{slug}',
         value=slug,
         httponly=True,
-        samesite='lax',
-        secure=False,
         path='/',
+        **cookie_options_for_request(request),
     )
     return {'message': 'Acceso autorizado'}
 
 
 @router.post('/calendar/logout')
 def calendar_logout(response: Response, request: Request) -> dict[str, str]:
+    cookie_config = cookie_options_for_request(request)
     for cookie_name in request.cookies:
         if cookie_name.startswith('calendar_'):
-            response.delete_cookie(cookie_name, httponly=True, samesite='lax', path='/')
+            response.delete_cookie(cookie_name, httponly=True, path='/', **cookie_config)
     return {'message': 'Sesión del calendario cerrada'}
 
 

@@ -204,8 +204,9 @@ export const getNextPublicUnlock = (
   }
 
   const maxDays = Math.max(1, resolvedDayCount)
+  const startFromDay = maxDays >= 2 ? 2 : 1
 
-  for (let dayNumber = 1; dayNumber <= maxDays; dayNumber += 1) {
+  for (let dayNumber = startFromDay; dayNumber <= maxDays; dayNumber += 1) {
     const unlockAt = new Date(baseDate.getTime() + (dayNumber - 1) * 24 * 60 * 60 * 1000)
     if (unlockAt.getTime() > now.getTime()) {
       return {
@@ -5155,6 +5156,10 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   const hasPublicDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'>) => hasDoorContent(day)
 
   const isPublicDayUnlocked = (day: PublicDay) => {
+    if (day.day_number <= 1) {
+      return true
+    }
+
     return isCalendarDayUnlocked(
       day.day_number,
       calendar?.start_date,
@@ -5421,11 +5426,11 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
       ) : null}
 
       <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3 calendar-public-header">
-        <div>
+        <div className="calendar-public-heading-copy">
           <h1>{calendar?.name || (language === 'en' ? 'Advent Calendar' : 'Calendario de Adviento')}</h1>
           {calendar?.description ? <p className="mb-0 text-muted">{calendar.description}</p> : null}
           {nextUnlock && nextUnlock.dayNumber > 1 ? (
-            <div className="public-next-door-countdown mt-2" aria-live="polite">
+            <div className="public-next-door-countdown" aria-live="polite">
               <span className="public-next-door-label">{copy.nextDoor} {nextUnlock.dayNumber} {copy.door}</span>
               <span className="public-next-door-timer">
                 {String(nextUnlock.countdown?.days ?? 0).padStart(2, '0')}d {' '}

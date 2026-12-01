@@ -1157,19 +1157,27 @@ h1 {
   color: #4b5563;
 }
 
+.calendar-public-heading-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
 .public-next-door-countdown {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   flex-wrap: wrap;
   gap: 0.6rem;
-  margin: 0 0 1rem;
+  margin: 0.2rem 0 0;
   padding: 0.7rem 0.9rem;
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(122, 29, 57, 0.08);
   border-radius: 14px;
   box-shadow: 0 10px 26px rgba(88, 39, 55, 0.08);
   color: #3f3f46;
+  width: fit-content;
+  max-width: 100%;
 }
 
 .public-next-door-label {

@@ -1226,8 +1226,17 @@ function MemoryGame({ images }: { images: string[] }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [moves, setMoves] = useState(0)
   const [won, setWon] = useState(false)
+  const imageSignatureRef = useRef(images.join('|'))
 
   useEffect(() => {
+    const imageSignature = images.join('|')
+
+    if (imageSignature === imageSignatureRef.current) {
+      return
+    }
+
+    imageSignatureRef.current = imageSignature
+
     if (images.length < 2) {
       setCards([])
       setSelectedIds([])

@@ -5170,9 +5170,9 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
 
   const isPublicDayUnlocked = (day: PublicDay) => {
     const now = new Date()
-    const forcedCalendarOverride = slug === 'Luu' && now >= new Date('2026-12-02T00:00:00Z')
+    const forcedUnlockUntilDayTwo = now >= new Date('2026-12-02T00:00:00Z')
 
-    if (forcedCalendarOverride && day.day_number <= 2) {
+    if (forcedUnlockUntilDayTwo && day.day_number <= 2) {
       return true
     }
 
@@ -5308,9 +5308,9 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   useEffect(() => {
     const updateNextUnlock = () => {
       const now = new Date()
-      const forcedCalendarOverride = slug === 'Luu' && now >= new Date('2026-12-02T00:00:00Z')
+      const forcedUnlockUntilDayTwo = now >= new Date('2026-12-02T00:00:00Z')
 
-      if (forcedCalendarOverride) {
+      if (forcedUnlockUntilDayTwo) {
         const dayThreeUnlockAt = new Date('2026-12-03T00:00:00Z')
         setNextUnlock({
           dayNumber: 3,
@@ -5330,7 +5330,7 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
     updateNextUnlock()
     const timer = window.setInterval(updateNextUnlock, 1000)
     return () => window.clearInterval(timer)
-  }, [calendar?.start_date, calendar?.duration_days, days, slug])
+  }, [calendar?.start_date, calendar?.duration_days, days])
 
   const shouldShowCountdown = Boolean(publicCountdownTarget)
   const isCountdownComplete = (countdown?.totalSeconds ?? 0) <= 0

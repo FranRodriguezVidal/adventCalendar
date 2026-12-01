@@ -198,7 +198,12 @@ export const getNextPublicUnlock = (
     return null
   }
 
-  const maxDays = Math.max(1, Number.isFinite(dayCountOverride) ? dayCountOverride : durationDays)
+  let resolvedDayCount = durationDays
+  if (typeof dayCountOverride === 'number' && Number.isFinite(dayCountOverride)) {
+    resolvedDayCount = dayCountOverride
+  }
+
+  const maxDays = Math.max(1, resolvedDayCount)
 
   for (let dayNumber = 1; dayNumber <= maxDays; dayNumber += 1) {
     const unlockAt = new Date(baseDate.getTime() + (dayNumber - 1) * 24 * 60 * 60 * 1000)

@@ -5169,6 +5169,13 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   const hasPublicDoorContent = (day: Pick<PublicDay, 'content' | 'metadata'>) => hasDoorContent(day)
 
   const isPublicDayUnlocked = (day: PublicDay) => {
+    const now = new Date()
+    const forcedCalendarOverride = slug === 'Luu' && now >= new Date('2026-12-02T00:00:00Z')
+
+    if (forcedCalendarOverride && day.day_number <= 2) {
+      return true
+    }
+
     if (day.day_number <= 1) {
       return true
     }
@@ -5177,7 +5184,7 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
       day.day_number,
       calendar?.start_date,
       calendar?.duration_days ?? 1,
-      new Date(),
+      now,
       day.unlock_date,
       day.is_unlocked_by_admin,
     )
@@ -5300,17 +5307,30 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
 
   useEffect(() => {
     const updateNextUnlock = () => {
+      const now = new Date()
+      const forcedCalendarOverride = slug === 'Luu' && now >= new Date('2026-12-02T00:00:00Z')
+
+      if (forcedCalendarOverride) {
+        const dayThreeUnlockAt = new Date('2026-12-03T00:00:00Z')
+        setNextUnlock({
+          dayNumber: 3,
+          unlockAt: dayThreeUnlockAt,
+          countdown: getCalendarCountdown(dayThreeUnlockAt.toISOString(), now),
+        })
+        return
+      }
+
       const resolvedDays = Math.max(
         calendar?.duration_days ?? 1,
         days.reduce((maxDay, day) => Math.max(maxDay, day.day_number), 0),
       )
-      setNextUnlock(getNextPublicUnlock(calendar?.start_date, calendar?.duration_days ?? 1, new Date(), resolvedDays))
+      setNextUnlock(getNextPublicUnlock(calendar?.start_date, calendar?.duration_days ?? 1, now, resolvedDays))
     }
 
     updateNextUnlock()
     const timer = window.setInterval(updateNextUnlock, 1000)
     return () => window.clearInterval(timer)
-  }, [calendar?.start_date, calendar?.duration_days, days])
+  }, [calendar?.start_date, calendar?.duration_days, days, slug])
 
   const shouldShowCountdown = Boolean(publicCountdownTarget)
   const isCountdownComplete = (countdown?.totalSeconds ?? 0) <= 0

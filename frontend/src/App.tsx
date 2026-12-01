@@ -1226,12 +1226,12 @@ function MemoryGame({ images }: { images: string[] }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [moves, setMoves] = useState(0)
   const [won, setWon] = useState(false)
-  const imageSignatureRef = useRef(images.join('|'))
+  const imageSignatureRef = useRef<string | null>(null)
 
   useEffect(() => {
     const imageSignature = images.join('|')
 
-    if (imageSignature === imageSignatureRef.current) {
+    if (imageSignatureRef.current === imageSignature) {
       return
     }
 

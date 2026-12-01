@@ -189,12 +189,7 @@ export const getNextPublicUnlock = (
   now = new Date(),
   dayCountOverride?: number,
 ) => {
-  if (!startDate || !Number.isFinite(durationDays) || durationDays < 1) {
-    return null
-  }
-
-  const baseDate = new Date(startDate)
-  if (Number.isNaN(baseDate.getTime())) {
+  if (!Number.isFinite(durationDays) || durationDays < 1) {
     return null
   }
 
@@ -204,6 +199,15 @@ export const getNextPublicUnlock = (
   }
 
   const maxDays = Math.max(1, resolvedDayCount)
+  const baseDate = startDate ? new Date(startDate) : new Date(now)
+  if (Number.isNaN(baseDate.getTime())) {
+    return null
+  }
+
+  if (!startDate) {
+    baseDate.setHours(0, 0, 0, 0)
+  }
+
   const startFromDay = maxDays >= 2 ? 2 : 1
 
   for (let dayNumber = startFromDay; dayNumber <= maxDays; dayNumber += 1) {
@@ -5433,7 +5437,6 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
             <div className="public-next-door-countdown" aria-live="polite">
               <span className="public-next-door-label">{copy.nextDoor} {nextUnlock.dayNumber} {copy.door}</span>
               <span className="public-next-door-timer">
-                {String(nextUnlock.countdown?.days ?? 0).padStart(2, '0')}d {' '}
                 {String(nextUnlock.countdown?.hours ?? 0).padStart(2, '0')}h {' '}
                 {String(nextUnlock.countdown?.minutes ?? 0).padStart(2, '0')}m {' '}
                 {String(nextUnlock.countdown?.seconds ?? 0).padStart(2, '0')}s

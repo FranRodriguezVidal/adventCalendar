@@ -153,12 +153,28 @@ export const resolveCalendarAccessState = (calendarPassword?: string | null, _is
   }
 }
 
+const getEffectiveCalendarStartDate = (startDate?: string | null, now = new Date()) => {
+  if (startDate) {
+    const targetDate = new Date(startDate)
+    if (!Number.isNaN(targetDate.getTime())) {
+      return targetDate
+    }
+  }
+
+  return new Date(Date.UTC(now.getUTCFullYear(), 11, 1, 0, 0, 0))
+}
+
 export const getPublicCountdownTarget = (startDate?: string | null, _slug?: string | null, isPreview = false) => {
   if (isPreview) {
     return null
   }
 
-  return startDate ?? null
+  if (startDate) {
+    return startDate
+  }
+
+  const effectiveDate = getEffectiveCalendarStartDate(startDate)
+  return effectiveDate.toISOString()
 }
 
 export const getCalendarCountdown = (startDate?: string | null, now = new Date()) => {
@@ -199,13 +215,9 @@ export const getNextPublicUnlock = (
   }
 
   const maxDays = Math.max(1, resolvedDayCount)
-  const baseDate = startDate ? new Date(startDate) : new Date(now)
+  const baseDate = getEffectiveCalendarStartDate(startDate, now)
   if (Number.isNaN(baseDate.getTime())) {
     return null
-  }
-
-  if (!startDate) {
-    baseDate.setHours(0, 0, 0, 0)
   }
 
   const startFromDay = maxDays >= 2 ? 2 : 1
@@ -236,10 +248,6 @@ export const isCalendarDayUnlocked = (
     return true
   }
 
-  if (!startDate) {
-    return false
-  }
-
   if (unlockDate) {
     const unlockAt = new Date(unlockDate)
     if (!Number.isNaN(unlockAt.getTime()) && unlockAt > today) {
@@ -251,7 +259,7 @@ export const isCalendarDayUnlocked = (
     return false
   }
 
-  const baseDate = new Date(startDate)
+  const baseDate = getEffectiveCalendarStartDate(startDate, today)
   if (Number.isNaN(baseDate.getTime())) {
     return false
   }
@@ -5107,7 +5115,6 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   const [locked, setLocked] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
-  const [countdown, setCountdown] = useState(() => getCalendarCountdown(getPublicCountdownTarget(calendar?.start_date, slug)))
   const [nextUnlock, setNextUnlock] = useState(() => getNextPublicUnlock(
     calendar?.start_date,
     calendar?.duration_days ?? 1,
@@ -5170,15 +5177,6 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
 
   const isPublicDayUnlocked = (day: PublicDay) => {
     const now = new Date()
-    const forcedUnlockUntilDayTwo = now >= new Date('2026-12-02T00:00:00Z')
-
-    if (forcedUnlockUntilDayTwo && day.day_number <= 2) {
-      return true
-    }
-
-    if (day.day_number <= 1) {
-      return true
-    }
 
     return isCalendarDayUnlocked(
       day.day_number,
@@ -5288,38 +5286,9 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
     void fetchCalendar()
   }, [slug])
 
-  const publicCountdownTarget = getPublicCountdownTarget(calendar?.start_date, slug, isEditorPreview)
-
-  useEffect(() => {
-    if (!publicCountdownTarget) {
-      setCountdown(null)
-      return
-    }
-
-    const updateCountdown = () => {
-      setCountdown(getCalendarCountdown(publicCountdownTarget))
-    }
-
-    updateCountdown()
-    const timer = window.setInterval(updateCountdown, 1000)
-    return () => window.clearInterval(timer)
-  }, [publicCountdownTarget])
-
   useEffect(() => {
     const updateNextUnlock = () => {
       const now = new Date()
-      const forcedUnlockUntilDayTwo = now >= new Date('2026-12-02T00:00:00Z')
-
-      if (forcedUnlockUntilDayTwo) {
-        const dayThreeUnlockAt = new Date('2026-12-03T00:00:00Z')
-        setNextUnlock({
-          dayNumber: 3,
-          unlockAt: dayThreeUnlockAt,
-          countdown: getCalendarCountdown(dayThreeUnlockAt.toISOString(), now),
-        })
-        return
-      }
-
       const resolvedDays = Math.max(
         calendar?.duration_days ?? 1,
         days.reduce((maxDay, day) => Math.max(maxDay, day.day_number), 0),
@@ -5331,9 +5300,6 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
     const timer = window.setInterval(updateNextUnlock, 1000)
     return () => window.clearInterval(timer)
   }, [calendar?.start_date, calendar?.duration_days, days])
-
-  const shouldShowCountdown = Boolean(publicCountdownTarget)
-  const isCountdownComplete = (countdown?.totalSeconds ?? 0) <= 0
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -5397,66 +5363,6 @@ function PublicCalendarPage({ language }: { language: 'es' | 'en' }) {
   return (
     <div className="calendar-public-shell">
       {musicSrc ? <audio autoPlay loop src={musicSrc} /> : null}
-
-      {shouldShowCountdown && publicCountdownTarget ? (
-        <div className="calendar-create-modal-backdrop">
-          <div className="calendar-create-modal countdown-modal" aria-live="polite">
-            <p className="eyebrow">{language === 'en' ? 'Opening soon' : 'Se abre pronto'}</p>
-            <h3>
-              {isCountdownComplete
-                ? (language === 'en' ? 'This calendar is already open' : 'Este calendario ya está abierto')
-                : (language === 'en'
-                  ? 'This calendar opens on '
-                  : 'Este calendario se abre el ')}
-              {!isCountdownComplete ? (
-                <>
-                  {new Date(publicCountdownTarget).toLocaleDateString(language === 'en' ? 'en-US' : 'es-ES', {
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric',
-                  })}
-                  {' '}
-                  {language === 'en' ? 'at' : 'a las'}
-                  {' '}
-                  {new Date(publicCountdownTarget).toLocaleTimeString(language === 'en' ? 'en-US' : 'es-ES', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false,
-                  })}
-                </>
-              ) : null}
-            </h3>
-            <p className="countdown-subtitle">
-              {isCountdownComplete
-                ? (language === 'en'
-                  ? 'The calendar is already open and the countdown has finished.'
-                  : 'El calendario ya está abierto y la cuenta atrás ha terminado.')
-                : (language === 'en'
-                  ? 'The first day will unlock automatically at 00:00.'
-                  : 'El primer día se desbloqueará automáticamente a las 00:00.')}
-            </p>
-
-            <div className="countdown-grid">
-              <div className="countdown-box">
-                <span>{countdown?.days ?? 0}</span>
-                <small>{language === 'en' ? 'days' : 'días'}</small>
-              </div>
-              <div className="countdown-box">
-                <span>{countdown?.hours ?? 0}</span>
-                <small>{language === 'en' ? 'hrs' : 'hrs'}</small>
-              </div>
-              <div className="countdown-box">
-                <span>{countdown?.minutes ?? 0}</span>
-                <small>{language === 'en' ? 'min' : 'min'}</small>
-              </div>
-              <div className="countdown-box">
-                <span>{countdown?.seconds ?? 0}</span>
-                <small>{language === 'en' ? 'sec' : 'seg'}</small>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3 calendar-public-header">
         <div className="calendar-public-heading-copy">

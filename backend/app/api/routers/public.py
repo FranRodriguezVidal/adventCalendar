@@ -18,11 +18,19 @@ class ReminderEmailRequest(BaseModel):
     email: EmailStr
 
 
+def _effective_calendar_start_date(calendar: Calendar, reference: datetime | None = None) -> datetime:
+    if calendar.start_date is not None:
+        return calendar.start_date
+    now = reference or datetime.utcnow()
+    return datetime(now.year, 12, 1, 0, 0, 0)
+
+
 def _serialize_public_calendar(calendar: Calendar) -> dict:
     settings = {
         item.setting_key: item.setting_value
         for item in getattr(calendar, 'settings', [])
     }
+    effective_start = _effective_calendar_start_date(calendar)
     return {
         'id': calendar.id,
         'name': calendar.name,
@@ -31,7 +39,7 @@ def _serialize_public_calendar(calendar: Calendar) -> dict:
         'theme': calendar.theme,
         'palette': calendar.palette or {},
         'duration_days': calendar.duration_days,
-        'start_date': calendar.start_date.isoformat() if calendar.start_date else None,
+        'start_date': effective_start.isoformat(),
         'end_date': calendar.end_date.isoformat() if calendar.end_date else None,
         'is_published': calendar.is_published,
         'calendar_background': settings.get('calendar_background', 'rojo_mate'),
@@ -67,15 +75,13 @@ def _serialize_public_day(day: CalendarDay, unlocked: bool) -> dict:
 def _is_day_unlocked(calendar: Calendar, day: CalendarDay, today: datetime) -> bool:
     if day.is_unlocked_by_admin:
         return True
-    if calendar.start_date is None:
-        return False
     if day.unlock_date and day.unlock_date > today:
         return False
 
     if day.day_number < 1 or day.day_number > calendar.duration_days:
         return False
 
-    base_date = calendar.start_date
+    base_date = _effective_calendar_start_date(calendar, today)
     unlock_at = base_date + timedelta(days=(day.day_number - 1))
     return today >= unlock_at
 

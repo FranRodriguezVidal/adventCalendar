@@ -43,6 +43,31 @@ def test_admin_login_and_calendar_can_be_created() -> None:
     assert created.json()['slug'] == slug
 
 
+def test_calendar_creation_defaults_missing_start_and_end_dates() -> None:
+    login = client.post('/api/auth/admin/login', json={'email': 'admin@adventcalendar.local', 'password': 'admin123'})
+    admin_id = login.json()['admin_id']
+    slug = f'calendario-default-dates-{uuid.uuid4().hex[:8]}'
+
+    response = client.post(
+        '/api/calendars',
+        headers={'X-Admin-Session': str(admin_id)},
+        json={
+            'name': 'Calendario con fechas por defecto',
+            'slug': slug,
+            'description': 'Debe crear fechas por defecto',
+            'theme': 'romantic',
+            'duration_days': 7,
+            'is_published': True,
+        },
+    )
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data['start_date'] is not None
+    assert data['end_date'] is not None
+    assert datetime.fromisoformat(data['end_date']) >= datetime.fromisoformat(data['start_date'])
+
+
 def test_https_frontend_receives_cross_site_cookies() -> None:
     response = client.post(
         '/api/auth/admin/login',

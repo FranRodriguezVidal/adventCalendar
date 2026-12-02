@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import random
 import string
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
@@ -23,6 +23,22 @@ def generate_access_code() -> str:
     prefix = 'ADV'
     suffix = ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
     return f'{prefix}-{suffix}'
+
+
+def ensure_default_calendar_dates(start_date: datetime | None, end_date: datetime | None, duration_days: int = 31) -> tuple[datetime | None, datetime | None]:
+    effective_start = start_date
+    effective_end = end_date
+
+    if effective_start is None:
+        effective_start = datetime(datetime.utcnow().year, 12, 1, 0, 0, 0)
+
+    if effective_end is None:
+        effective_end = effective_start + timedelta(days=max(1, duration_days - 1))
+
+    if effective_end < effective_start:
+        effective_end = effective_start + timedelta(days=max(1, duration_days - 1))
+
+    return effective_start, effective_end
 
 
 def serialize_calendar(calendar: Calendar) -> dict:
@@ -105,6 +121,7 @@ def create_calendar(payload: CalendarCreateRequest, request: Request, db: Sessio
     if existing:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='El slug ya existe')
 
+    normalized_start, normalized_end = ensure_default_calendar_dates(payload.start_date, payload.end_date, payload.duration_days)
     if payload.start_date and payload.end_date and payload.end_date < payload.start_date:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='La fecha final debe ser posterior a la inicial')
 
@@ -118,8 +135,8 @@ def create_calendar(payload: CalendarCreateRequest, request: Request, db: Sessio
         theme=payload.theme,
         palette=payload.palette or {'primary': '#a4253a', 'secondary': '#f8d7d7', 'accent': '#d4af37'},
         duration_days=payload.duration_days,
-        start_date=payload.start_date,
-        end_date=payload.end_date,
+        start_date=normalized_start,
+        end_date=normalized_end,
         is_published=payload.is_published,
         is_demo=payload.is_demo,
     )
@@ -173,6 +190,9 @@ def update_calendar(calendar_id: int, payload: CalendarCreateRequest, request: R
     existing_access_mode = db.scalar(
         select(CalendarSetting.setting_value).where(CalendarSetting.calendar_id == calendar_id, CalendarSetting.setting_key == 'calendar_access_mode')
     )
+    normalized_start, normalized_end = ensure_default_calendar_dates(payload.start_date, payload.end_date, payload.duration_days)
+    if payload.start_date and payload.end_date and payload.end_date < payload.start_date:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='La fecha final debe ser posterior a la inicial')
     is_public_without_code = bool(payload.is_public_without_code)
     access_code = payload.password if payload.password and payload.password.strip() else (existing_password or generate_access_code())
     if is_public_without_code:
@@ -182,8 +202,8 @@ def update_calendar(calendar_id: int, payload: CalendarCreateRequest, request: R
     calendar.theme = payload.theme
     calendar.palette = payload.palette or calendar.palette or {'primary': '#a4253a', 'secondary': '#f8d7d7', 'accent': '#d4af37'}
     calendar.duration_days = payload.duration_days
-    calendar.start_date = payload.start_date
-    calendar.end_date = payload.end_date
+    calendar.start_date = normalized_start
+    calendar.end_date = normalized_end
     calendar.is_published = payload.is_published
     calendar.is_demo = payload.is_demo
     calendar.password_hash = hash_password(access_code)
